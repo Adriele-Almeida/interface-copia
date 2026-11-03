@@ -1110,6 +1110,14 @@ function SoloCard({
       </div>
       <h1 className="editor-title">{product.name}</h1>
       <p className="editor-sub solo-tag"><FormatChip piece={piece} /></p>
+      {slot?.programmed && slot.at ? (
+        <p className="solo-when tnum">
+          <span>Data: <strong>{format(parseAt(slot.at), "dd/MM/yyyy")}</strong></span>
+          <span>Horário: <strong>{format(parseAt(slot.at), "HH:mm")}</strong></span>
+        </p>
+      ) : (
+        <p className="solo-when">Sem data programada</p>
+      )}
       <div className="btn-row">
         <a className="btn" href={driveDownload(piece.image)}>
           <Download aria-hidden size={18} strokeWidth={1.75} /> Baixar imagem

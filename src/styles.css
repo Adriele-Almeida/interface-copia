@@ -232,6 +232,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 /* ---------- card avulso ---------- */
 .solo { max-width: 640px; margin: 0 auto; padding: 24px 16px 96px; display: flex; flex-direction: column; gap: 16px; }
 .solo .brand { align-self: center; width: auto; height: 48px; object-fit: contain; }
+.solo-when { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; font-size: 18px; }
 .solo-tag .chip-format { height: 32px; padding: 0 14px; font-size: 16px; }
 
 /* ---------- responsivo ---------- */
