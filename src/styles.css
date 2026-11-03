@@ -232,7 +232,14 @@ ul { list-style: none; margin: 0; padding: 0; }
 /* ---------- card avulso ---------- */
 .solo { max-width: 640px; margin: 0 auto; padding: 24px 16px 96px; display: flex; flex-direction: column; gap: 16px; }
 .solo .brand { align-self: center; width: auto; height: 48px; object-fit: contain; }
-.solo-when { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 20px; font-size: 18px; }
+.solo-when { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px 20px; font-size: 18px; margin: 0; }
+.solo > .editor-title, .solo > .editor-sub, .solo > .solo-when { text-align: left; margin: 0; padding: 0; }
+.solo .solo-tag { justify-content: flex-start; }
+.solo-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.solo-actions .btn { width: 100%; min-width: 0; padding: 0 8px; }
+.solo > .block { padding: 0; background: transparent; }
+.solo-cap { justify-content: space-between; flex-wrap: nowrap; width: 100%; }
+.solo-cap .cap-label { min-width: 0; text-align: left; }
 .solo-tag .chip-format { height: 32px; padding: 0 14px; font-size: 16px; }
 
 /* ---------- responsivo ---------- */

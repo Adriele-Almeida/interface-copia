@@ -1118,7 +1118,7 @@ function SoloCard({
       ) : (
         <p className="solo-when">Sem data programada</p>
       )}
-      <div className="btn-row">
+      <div className="btn-row solo-actions">
         <a className="btn" href={driveDownload(piece.image)}>
           <Download aria-hidden size={18} strokeWidth={1.75} /> Baixar imagem
         </a>
@@ -1144,7 +1144,7 @@ function SoloCard({
         </div>
       ) : (
         <div className="block">
-          <div className="cap-bar">
+          <div className="cap-bar solo-cap">
             <span className="cap-label tnum">Legenda {shown.index + 1}</span>
             <button type="button" className="btn" onClick={() => onCopy(shown.text, "Legenda copiada", "caption-text")}>
               <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
