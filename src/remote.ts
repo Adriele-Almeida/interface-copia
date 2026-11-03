@@ -61,15 +61,6 @@ export function pushSlot(pieceId: string, slot: Slot) {
   });
 }
 
-/** Grava a ordem da fila, mantendo o campo "released" como estava. */
-export function pushOrder(order: string[], released: Record<string, boolean>) {
-  const now = new Date().toISOString();
-  return upsert(
-    "fila_iron_supply",
-    order.map((id, position) => ({ piece_id: id, position, released: Boolean(released[id]), updated_at: now })),
-  );
-}
-
 export function pushUltima(productId: string, caption: number) {
   return upsert("ultima_legenda_iron_supply", { product_id: productId, caption_index: caption, updated_at: new Date().toISOString() });
 }

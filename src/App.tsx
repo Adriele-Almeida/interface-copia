@@ -1,21 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   addDays, addMonths, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, startOfMonth, startOfWeek,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink,
-  LayoutGrid, Link2, List, ListOrdered, Minus, Pencil, Plus, Search, X,
+  CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink,
+  Images, LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, X,
 } from "lucide-react";
 import {
   STORY_LINK, STORY_NAME, captionOf, dayKey, driveDownload, driveView, loadLocal, normalizeCaption, parseAt,
   pieceById, pieces, productOf, readPref, saveLocal, stamp, statusOf, thumb, writePref,
   type GradeMap, type Piece, type Slot, type Status,
 } from "./data";
-import { pullFila, pullProgramacao, pushOrder, pushSlot, pushUltima } from "./remote";
+import { pullFila, pullProgramacao, pushSlot, pushUltima } from "./remote";
 
 type Sync = "carregando" | "salvo" | "salvando" | "offline";
-type Tab = "agenda" | "fila";
+type Tab = "agenda" | "pecas";
 type Filtro = "tudo" | "post" | "story";
 
 const FORMAT_LABEL = { post: "Post", story: "Story" } as const;
@@ -78,18 +78,20 @@ export default function App() {
 
   const [map, setMap] = useState<GradeMap>({});
   const [order, setOrder] = useState<string[]>(() => pieces.map((p) => p.id));
-  const [released, setReleased] = useState<Record<string, boolean>>({});
-  const [lastCaption, setLastCaption] = useState<Record<string, number>>({});
   const [sync, setSync] = useState<Sync>("carregando");
-  const [filaReady, setFilaReady] = useState(false);
 
-  const [tab, setTab] = useState<Tab>(() => (readPref("postagem.aba") === "fila" ? "fila" : "agenda"));
+  const [tab, setTab] = useState<Tab>(() => {
+    const aba = readPref("postagem.aba");
+    return aba === "pecas" || aba === "fila" ? "pecas" : "agenda";
+  });
   const [day, setDay] = useState<Date>(() => new Date());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [filtro, setFiltro] = useState<Filtro>("tudo");
   const [busca, setBusca] = useState("");
+  const [buscaOpen, setBuscaOpen] = useState(false);
   const [layout, setLayout] = useState<"lista" | "grade">(() => (readPref("postagem.layout") === "grade" ? "grade" : "lista"));
+  const [listaDia, setListaDia] = useState<boolean>(() => readPref("postagem.listaDia") === "1");
   const [cols, setCols] = useState<number>(() => Number(readPref("postagem.colunas")) || 3);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
@@ -98,6 +100,7 @@ export default function App() {
   useEffect(() => writePref("postagem.aba", tab), [tab]);
   useEffect(() => writePref("postagem.layout", layout), [layout]);
   useEffect(() => writePref("postagem.colunas", String(cols)), [cols]);
+  useEffect(() => writePref("postagem.listaDia", listaDia ? "1" : "0"), [listaDia]);
 
   const notify = useCallback((text: string, error = false) => {
     setToast({ text, error });
@@ -136,9 +139,6 @@ export default function App() {
         const fila = await pullFila();
         if (cancel) return;
         setOrder(fila.order);
-        setReleased(fila.released);
-        setLastCaption(fila.lastCaption);
-        setFilaReady(true);
       } catch {
         if (!cancel) setSync("offline");
       }
@@ -175,24 +175,9 @@ export default function App() {
     [map, track],
   );
 
-  const move = useCallback(
-    (id: string, dir: -1 | 1) => {
-      const i = order.indexOf(id);
-      const to = i + dir;
-      if (i < 0 || to < 0 || to >= order.length) return;
-      const next = order.slice();
-      const [item] = next.splice(i, 1);
-      next.splice(to, 0, item);
-      setOrder(next);
-      if (filaReady) track(pushOrder(next, released));
-    },
-    [order, filaReady, released, track],
-  );
-
   const chooseCaption = useCallback(
     (piece: Piece, caption: number) => {
       update(piece.id, { caption });
-      setLastCaption((c) => ({ ...c, [piece.product]: caption }));
       track(pushUltima(piece.product, caption));
     },
     [track, update],
@@ -236,7 +221,15 @@ export default function App() {
   const dayItems = programmedOn(day);
   const firstDraft = ordered.find((p) => statusOf(map[p.id]) === "sem") ?? null;
   const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const filaItems = ordered.filter(
+  // Sem fila: programadas por data e hora; depois as sem programar, na ordem de sempre.
+  const byDate = useMemo(() => {
+    const prog = ordered
+      .filter((p) => map[p.id]?.programmed && map[p.id]?.at)
+      .sort((a, b) => (map[a.id]?.at ?? "").localeCompare(map[b.id]?.at ?? ""));
+    const rest = ordered.filter((p) => !(map[p.id]?.programmed && map[p.id]?.at));
+    return [...prog, ...rest];
+  }, [map, ordered]);
+  const pecasItems = byDate.filter(
     (p) => (filtro === "tudo" || p.format === filtro) && norm(productOf(p).name).includes(norm(busca.trim())),
   );
   const counts = useMemo(() => {
@@ -245,9 +238,11 @@ export default function App() {
     return c;
   }, [map]);
 
-  const visible = tab === "agenda" ? dayItems : filaItems;
+  const visible = tab === "agenda" ? dayItems : pecasItems;
   const selected =
     (selectedId && pieceById(selectedId)) || (desktop ? visible[0] ?? firstDraft ?? null : null);
+
+  const closeSheet = useCallback(() => setSheetOpen(false), []);
 
   const open = (id: string) => {
     setSelectedId(id);
@@ -275,9 +270,6 @@ export default function App() {
       slot={map[selected.id]}
       now={now}
       suggestedAt={suggestedAt}
-      lastCaption={lastCaption[selected.product]}
-      position={order.indexOf(selected.id)}
-      total={order.length}
       onCaption={(c) => chooseCaption(selected, c)}
       onAt={(at) => {
         const programmed = Boolean(map[selected.id]?.programmed);
@@ -297,9 +289,8 @@ export default function App() {
         setDay(parseAt(at));
         notify(`Programado para ${format(parseAt(at), "dd/MM 'às' HH:mm")}`);
       }}
-      onMove={(dir) => move(selected.id, dir)}
       onCopy={copy}
-      onClose={desktop ? undefined : () => setSheetOpen(false)}
+      onClose={desktop ? undefined : closeSheet}
     />
   ) : (
     <div className="empty-detail">
@@ -320,13 +311,13 @@ export default function App() {
       </header>
 
       <div className="layout" id="conteudo">
-        <section className="col-main" aria-label="Agenda e fila">
+        <section className="col-main" aria-label="Agenda e peças">
           <div className="tabs" role="tablist" aria-label="Visualização">
             <button role="tab" type="button" aria-selected={tab === "agenda"} className={tab === "agenda" ? "on" : ""} onClick={() => setTab("agenda")}>
               <CalendarDays aria-hidden size={18} strokeWidth={1.75} /> Agenda
             </button>
-            <button role="tab" type="button" aria-selected={tab === "fila"} className={tab === "fila" ? "on" : ""} onClick={() => setTab("fila")}>
-              <ListOrdered aria-hidden size={18} strokeWidth={1.75} /> Fila
+            <button role="tab" type="button" aria-selected={tab === "pecas"} className={tab === "pecas" ? "on" : ""} onClick={() => setTab("pecas")}>
+              <Images aria-hidden size={18} strokeWidth={1.75} /> Peças
               <span className="count tnum">{counts.sem}</span>
             </button>
           </div>
@@ -340,8 +331,16 @@ export default function App() {
               {desktop ? (
                 <MonthCalendar day={day} today={now} onDay={setDay} countOn={(d) => programmedOn(d).length} />
               ) : (
-                <WeekStrip day={day} today={now} onDay={setDay} countOn={(d) => programmedOn(d).length} />
+                <>
+                  <MobileCalendar day={day} today={now} onDay={setDay} itemsOn={programmedOn} onOpen={open} />
+                  <label className="toggle-row">
+                    <input type="checkbox" checked={listaDia} onChange={(e) => setListaDia(e.target.checked)} />
+                    <span>Mostrar lista do dia</span>
+                  </label>
+                </>
               )}
+              {desktop || listaDia ? (
+                <>
               <h2 className="day-title">{cap(format(day, "EEEE, d 'de' MMMM", { locale: ptBR }))}</h2>
               {dayItems.length ? (
                 <ul className="cards">
@@ -356,15 +355,53 @@ export default function App() {
                   <p>Nenhuma postagem programada neste dia.</p>
                 </div>
               )}
+                </>
+              ) : null}
             </>
           ) : (
             <>
               <div className="toolbar">
-                <label className="search">
-                  <Search aria-hidden size={18} strokeWidth={1.75} />
-                  <span className="sr">Buscar produto</span>
-                  <input type="search" placeholder="Buscar produto" value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off" />
-                </label>
+                {buscaOpen ? (
+                  <div className="search">
+                    <Search aria-hidden size={18} strokeWidth={1.75} />
+                    <label className="search-field">
+                      <span className="sr">Buscar produto</span>
+                      <input
+                        type="search"
+                        placeholder="Buscar produto"
+                        value={busca}
+                        autoFocus
+                        autoComplete="off"
+                        onChange={(e) => setBusca(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") {
+                            setBusca("");
+                            setBuscaOpen(false);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (!busca.trim()) setBuscaOpen(false);
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="search-close"
+                      aria-label="Fechar busca"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setBusca("");
+                        setBuscaOpen(false);
+                      }}
+                    >
+                      <X aria-hidden size={18} strokeWidth={1.75} />
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="btn ico search-open" aria-label="Buscar produto" onClick={() => setBuscaOpen(true)}>
+                    <Search aria-hidden size={18} strokeWidth={1.75} />
+                  </button>
+                )}
                 <div className="row-between">
                   <div className="seg" role="group" aria-label="Filtrar por formato">
                     {(["tudo", "post", "story"] as const).map((f) => (
@@ -394,13 +431,13 @@ export default function App() {
                 </div>
               </div>
               <p className="muted small tnum" aria-live="polite">
-                {filaItems.length} {filaItems.length === 1 ? "peça" : "peças"}
+                {pecasItems.length} {pecasItems.length === 1 ? "peça" : "peças"}
               </p>
-              {filaItems.length === 0 ? (
+              {pecasItems.length === 0 ? (
                 <div className="empty"><p>Nenhum produto encontrado.</p></div>
               ) : layout === "grade" ? (
                 <ul className="grid" style={{ ["--cols" as string]: cols }}>
-                  {filaItems.map((p) => (
+                  {pecasItems.map((p) => (
                     <li key={p.id}>
                       <GridTile piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} />
                     </li>
@@ -408,7 +445,7 @@ export default function App() {
                 </ul>
               ) : (
                 <ul className="cards">
-                  {filaItems.map((p) => {
+                  {pecasItems.map((p) => {
                     return (
                       <li key={p.id}>
                         <PostCard
@@ -431,7 +468,7 @@ export default function App() {
         {desktop ? <aside className="col-detail" aria-label="Detalhes da peça">{editor}</aside> : null}
       </div>
 
-      {!desktop && sheetOpen && selected ? <Sheet onClose={() => setSheetOpen(false)}>{editor}</Sheet> : null}
+      {!desktop && sheetOpen && selected ? <Sheet onClose={closeSheet}>{editor}</Sheet> : null}
 
       <div className={`toast${toast ? " on" : ""}${toast?.error ? " erro" : ""}`} role="status" aria-live="polite">
         {toast?.text}
@@ -481,8 +518,6 @@ function PostCard({
   active?: boolean;
   onOpen: () => void;
   onCopy: (text: string, done: string) => void;
-  onUp?: () => void;
-  onDown?: () => void;
 }) {
   const { product, text } = captionOf(piece, slot);
   const status = statusOf(slot);
@@ -546,47 +581,97 @@ function GridTile({ piece, slot, active, onOpen }: { piece: Piece; slot: Slot | 
 
 /* ---------- calendário ---------- */
 
-function WeekStrip({ day, today, onDay, countOn }: { day: Date; today: Date; onDay: (d: Date) => void; countOn: (d: Date) => number }) {
-  const start = addDays(startOfWeek(day, { weekStartsOn: 1 }), -7);
-  const days = Array.from({ length: 21 }, (_, i) => addDays(start, i));
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const strip = ref.current;
-    const monday = strip?.children[7] as HTMLElement | undefined;
-    if (strip && monday) strip.scrollLeft = monday.offsetLeft;
-  }, [day]);
+type Vista = "mes" | "semana" | "dia";
+
+/** Calendário do celular: mês, semana ou dia, com as miniaturas das peças programadas. */
+function MobileCalendar({
+  day, today, onDay, itemsOn, onOpen,
+}: { day: Date; today: Date; onDay: (d: Date) => void; itemsOn: (d: Date) => Piece[]; onOpen: (id: string) => void }) {
+  const [vista, setVista] = useState<Vista>("mes");
+  const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+  let days: Date[] = [];
+  if (vista === "mes") {
+    const start = startOfWeek(startOfMonth(day), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(day), { weekStartsOn: 1 });
+    for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
+  } else if (vista === "semana") {
+    const start = startOfWeek(day, { weekStartsOn: 1 });
+    days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  }
+  const step = (dir: -1 | 1) =>
+    onDay(vista === "mes" ? startOfMonth(addMonths(day, dir)) : addDays(day, vista === "semana" ? 7 * dir : dir));
+  const prevLabel = vista === "mes" ? "Mês anterior" : vista === "semana" ? "Semana anterior" : "Dia anterior";
+  const nextLabel = vista === "mes" ? "Próximo mês" : vista === "semana" ? "Próxima semana" : "Próximo dia";
+  const title =
+    vista === "dia" ? cap(format(day, "EEE, d 'de' MMM", { locale: ptBR })) : cap(format(day, "MMMM yyyy", { locale: ptBR }));
+  const thumbs = (items: Piece[]) =>
+    items.map((p) => (
+      <button
+        key={p.id}
+        type="button"
+        className={`mcal-thumb tile-img tile-${p.format}`}
+        aria-label={`Abrir ${productOf(p).name}, ${FORMAT_LABEL[p.format]}`}
+        onClick={() => onOpen(p.id)}
+      >
+        <DriveImg src={thumb(p.image, vista === "dia" ? 320 : 120)} alt="" loading="lazy" decoding="async" />
+      </button>
+    ));
+  const dayItems = vista === "dia" ? itemsOn(day) : [];
+
   return (
-    <div className="week">
+    <div className="month mcal">
       <div className="week-head">
-        <button type="button" className="btn ico" aria-label="Semana anterior" onClick={() => onDay(addDays(day, -7))}>
+        <button type="button" className="btn ico" aria-label={prevLabel} onClick={() => step(-1)}>
           <ChevronLeft aria-hidden size={20} strokeWidth={1.75} />
         </button>
-        <p className="week-title">{cap(format(day, "MMMM yyyy", { locale: ptBR }))}</p>
+        <p className="week-title">{title}</p>
         <button type="button" className="btn btn-sm" onClick={() => onDay(new Date())} disabled={isSameDay(day, today)}>Hoje</button>
-        <button type="button" className="btn ico" aria-label="Próxima semana" onClick={() => onDay(addDays(day, 7))}>
+        <button type="button" className="btn ico" aria-label={nextLabel} onClick={() => step(1)}>
           <ChevronRight aria-hidden size={20} strokeWidth={1.75} />
         </button>
       </div>
-      <div className="strip" ref={ref} role="group" aria-label="Dias">
-        {days.map((d) => {
-          const n = countOn(d);
-          const sel = isSameDay(d, day);
-          return (
-            <button
-              key={dayKey(d)}
-              type="button"
-              className={`strip-day${sel ? " sel" : ""}${isSameDay(d, today) ? " today" : ""}`}
-              aria-current={sel ? "date" : undefined}
-              aria-label={`${format(d, "EEEE, d 'de' MMMM", { locale: ptBR })}${n ? `, ${n} ${n === 1 ? "postagem" : "postagens"}` : ""}`}
-              onClick={() => onDay(d)}
-            >
-              <span className="wd">{format(d, "EEEEEE", { locale: ptBR })}</span>
-              <span className="dn tnum">{format(d, "d")}</span>
-              <span className={`pip${n ? " has" : ""}`} aria-hidden />
-            </button>
-          );
-        })}
+      <div className="seg mcal-vista" role="group" aria-label="Visualização do calendário">
+        {(["mes", "semana", "dia"] as const).map((v) => (
+          <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}>
+            {v === "mes" ? "Mês" : v === "semana" ? "Semana" : "Dia"}
+          </button>
+        ))}
       </div>
+      {vista === "dia" ? (
+        dayItems.length ? (
+          <div className="mcal-dayview">{thumbs(dayItems)}</div>
+        ) : (
+          <p className="muted small mcal-none">Nenhuma postagem programada neste dia.</p>
+        )
+      ) : (
+        <div className={`month-grid mcal-grid${vista === "semana" ? " mcal-week" : ""}`} role="group" aria-label="Dias">
+          {weekdays.map((w) => (
+            <span key={w} className="month-wd" aria-hidden>{w}</span>
+          ))}
+          {days.map((d) => {
+            const items = itemsOn(d);
+            const n = items.length;
+            const sel = isSameDay(d, day);
+            return (
+              <div
+                key={dayKey(d)}
+                className={`mcal-day tnum${sel ? " sel" : ""}${isSameDay(d, today) ? " today" : ""}${vista === "mes" && !isSameMonth(d, day) ? " out" : ""}`}
+              >
+                <button
+                  type="button"
+                  className="mcal-num"
+                  aria-current={sel ? "date" : undefined}
+                  aria-label={`${format(d, "d 'de' MMMM", { locale: ptBR })}${n ? `, ${n} ${n === 1 ? "postagem" : "postagens"}` : ""}`}
+                  onClick={() => onDay(d)}
+                >
+                  {format(d, "d")}
+                </button>
+                {n ? <div className="mcal-thumbs">{thumbs(items)}</div> : null}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -638,29 +723,37 @@ function MonthCalendar({ day, today, onDay, countOn }: { day: Date; today: Date;
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, slot, suggestedAt, lastCaption, onCaption, onAt, onToggle, onCopy, onClose,
+  piece, slot, suggestedAt, onCaption, onAt, onToggle, onCopy, onClose,
 }: {
   piece: Piece;
   slot: Slot | undefined;
   now: Date;
   suggestedAt: string;
-  lastCaption?: number;
-  position: number;
-  total: number;
   onCaption: (c: number) => void;
   onAt: (at: string) => void;
   onToggle: (at: string, caption: number) => void;
-  onMove: (dir: -1 | 1) => void;
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   onClose?: () => void;
 }) {
   // Peça sem programar abre sempre na legenda 1; peça programada mostra a legenda salva.
   const [capIdx, setCapIdx] = useState(() => (slot?.programmed ? captionOf(piece, slot).index : 0));
   const { product, index, text, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: capIdx });
+  const rootRef = useRef<HTMLDivElement>(null);
+  const keep = useRef<{ el: HTMLElement | null; top: number; y: number } | null>(null);
   const chooseCap = (c: number) => {
+    // Guarda a rolagem (folha do celular, coluna do computador e página) para não pular ao trocar a legenda.
+    const el = rootRef.current?.closest<HTMLElement>(".sheet, .col-detail") ?? null;
+    keep.current = { el, top: el?.scrollTop ?? 0, y: window.scrollY };
     setCapIdx(c);
     onCaption(c);
   };
+  useLayoutEffect(() => {
+    const k = keep.current;
+    if (!k) return;
+    keep.current = null;
+    if (k.el) k.el.scrollTop = k.top;
+    if (window.scrollY !== k.y) window.scrollTo(0, k.y);
+  }, [capIdx]);
   const [fallback, setFallback] = useState<string | null>(null);
   const status = statusOf(slot);
   const programmed = status === "programado";
@@ -669,12 +762,15 @@ function Editor({
   const date = value.slice(0, 10);
   const time = value.slice(11, 16);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const hasClose = Boolean(onClose);
   useEffect(() => {
-    if (onClose) closeRef.current?.focus();
-  }, [onClose]);
+    // Foca o botão Fechar só quando a folha abre, não a cada atualização.
+    if (hasClose) closeRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
-    <div className="editor">
+    <div className="editor" ref={rootRef}>
       <div className="editor-head">
         <div>
           <h2 className="editor-title">{product.name}</h2>
@@ -725,20 +821,9 @@ function Editor({
           <div className="row-between">
             <h3 id="legenda" className="block-title">Legenda</h3>
             {nCaptions > 1 ? (
-              <div className="switch">
-                <button type="button" className="btn ico" aria-label="Legenda anterior" onClick={() => chooseCap((index - 1 + nCaptions) % nCaptions)}>
-                  <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
-                </button>
-                <span className="tnum small" aria-live="polite">{index + 1} de {nCaptions}</span>
-                <button type="button" className="btn ico" aria-label="Próxima legenda" onClick={() => chooseCap((index + 1) % nCaptions)}>
-                  <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
-                </button>
-              </div>
+              <CaptionSelect value={index} total={nCaptions} onChange={chooseCap} />
             ) : null}
           </div>
-          {typeof lastCaption === "number" && nCaptions > 1 ? (
-            <p className="muted small tnum">Última legenda usada deste produto: {lastCaption + 1}</p>
-          ) : null}
           <p className="caption" id="caption-text">{text}</p>
           <button type="button" className="btn btn-block" onClick={() => onCopy(text, "Legenda copiada", "caption-text")}>
             <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
@@ -783,14 +868,30 @@ function Editor({
   );
 }
 
+/** Escolha da legenda numa lista: "Legenda 1", "Legenda 2"... */
+function CaptionSelect({ value, total, onChange }: { value: number; total: number; onChange: (c: number) => void }) {
+  return (
+    <span className="cap-select">
+      <select aria-label="Escolher legenda" value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {Array.from({ length: total }, (_, i) => (
+          <option key={i} value={i}>Legenda {i + 1}</option>
+        ))}
+      </select>
+      <ChevronDown aria-hidden size={18} strokeWidth={1.75} />
+    </span>
+  );
+}
+
 function Sheet({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   useEffect(() => {
     const prevFocus = document.activeElement as HTMLElement | null;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab" && ref.current) {
         const f = ref.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input");
         if (!f.length) return;
@@ -809,9 +910,9 @@ function Sheet({ onClose, children }: { onClose: () => void; children: React.Rea
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
-      prevFocus?.focus?.();
+      prevFocus?.focus?.({ preventScroll: true });
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className="sheet" role="dialog" aria-modal="true" aria-label="Detalhes da peça" ref={ref}>
       {children}
@@ -895,15 +996,7 @@ function SoloCard({
           {nCaptions > 1 ? (
             <div className="row-between">
               <p className="block-title">Legenda</p>
-              <div className="switch">
-                <button type="button" className="btn ico" aria-label="Legenda anterior" onClick={() => choose((index - 1 + nCaptions) % nCaptions)}>
-                  <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
-                </button>
-                <span className="tnum small" aria-live="polite">{index + 1} de {nCaptions}</span>
-                <button type="button" className="btn ico" aria-label="Próxima legenda" onClick={() => choose((index + 1) % nCaptions)}>
-                  <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
-                </button>
-              </div>
+              <CaptionSelect value={index} total={nCaptions} onChange={choose} />
             </div>
           ) : null}
           <p className="caption" id="caption-text">{text}</p>
