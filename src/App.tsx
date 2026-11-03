@@ -923,7 +923,7 @@ function Editor({
             <input type="time" className="tnum" value={time} onChange={(e) => e.target.value && onAt(`${date}T${e.target.value}`)} />
           </label>
         </div>
-        <div className="btn-row">
+        <div className="btn-row when-actions">
           <button type="button" className="btn btn-toggle" aria-pressed={programmed} onClick={() => onToggle(value)}>
             {programmed ? <Check aria-hidden size={18} strokeWidth={2.25} /> : null} {programmed ? "Programado" : "Programar"}
           </button>
@@ -1129,15 +1129,12 @@ function SoloCard({
   const valid = Number.isInteger(param) && param >= 1 && param <= nAll;
   // Legenda selecionada: a do link (&legenda=) ou, sem ela, a salva da peça. As setas só navegam.
   const selected = valid ? param - 1 : markedOf(slot) ?? 0;
-  const [view, setView] = useState<number | null>(null);
-  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view ?? selected });
+  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: selected });
   const { product } = shown;
-  const keeper = useScrollKeeper<HTMLElement>();
-  useLayoutEffect(() => keeper.restore(), [view, keeper]);
   const story = piece.format === "story";
 
   return (
-    <main className="solo" ref={keeper.root}>
+    <main className="solo">
       <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
       <div className={`preview${story ? " preview-story" : ""}`}>
         <DriveImg src={thumb(piece.image, 960)} alt={`${product.name}, ${FORMAT_LABEL[piece.format]}`} />
@@ -1170,15 +1167,13 @@ function SoloCard({
         </div>
       ) : (
         <div className="block">
-          <CaptionBlock
-            index={shown.index}
-            total={shown.total}
-            text={shown.text}
-            selected={selected}
-            onHold={keeper.hold}
-            onView={setView}
-            onCopy={() => onCopy(shown.text, "Legenda copiada", "caption-text")}
-          />
+          <div className="cap-bar">
+            <span className="cap-label tnum">Legenda {shown.index + 1}</span>
+            <button type="button" className="btn" onClick={() => onCopy(shown.text, "Legenda copiada", "caption-text")}>
+              <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
+            </button>
+          </div>
+          <p className="caption" id="caption-text">{shown.text}</p>
         </div>
       )}
       <div className={`toast${toast ? " on" : ""}${toast?.error ? " erro" : ""}`} role="status" aria-live="polite">{toast?.text}</div>
