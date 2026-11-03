@@ -18,7 +18,6 @@ type Sync = "carregando" | "salvo" | "salvando" | "offline";
 type Tab = "agenda" | "fila";
 type Filtro = "tudo" | "post" | "story";
 
-const STATUS_LABEL: Record<Status, string> = { rascunho: "Rascunho", agendado: "Agendado", publicado: "Publicado" };
 const FORMAT_LABEL = { post: "Post (publicação)", story: "Story (história)" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -200,11 +199,11 @@ export default function App() {
   );
 
   const copy = useCallback(
-    async (text: string, done: string, selectId?: string) => {
+    async (text: string, done: string, selectId?: string, failText?: string): Promise<boolean> => {
       const ok = await copyText(text);
       if (ok) {
         notify(done);
-        return;
+        return true;
       }
       const node = selectId ? document.getElementById(selectId) : null;
       if (node) {
@@ -214,7 +213,8 @@ export default function App() {
         s?.removeAllRanges();
         s?.addRange(r);
       }
-      notify("Não foi possível copiar sozinho. O texto ficou selecionado para você copiar.", true);
+      notify(failText ?? "Não foi possível copiar sozinho. O texto ficou selecionado para você copiar.", true);
+      return false;
     },
     [notify],
   );
@@ -234,16 +234,16 @@ export default function App() {
     [map, ordered],
   );
   const dayItems = programmedOn(day);
-  const firstDraft = ordered.find((p) => statusOf(map[p.id], now) === "rascunho") ?? null;
+  const firstDraft = ordered.find((p) => statusOf(map[p.id]) === "sem") ?? null;
   const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const filaItems = ordered.filter(
     (p) => (filtro === "tudo" || p.format === filtro) && norm(productOf(p).name).includes(norm(busca.trim())),
   );
   const counts = useMemo(() => {
-    const c = { rascunho: 0, agendado: 0, publicado: 0 };
-    for (const p of pieces) c[statusOf(map[p.id], now)] += 1;
+    const c = { programado: 0, sem: 0 };
+    for (const p of pieces) c[statusOf(map[p.id])] += 1;
     return c;
-  }, [map, now]);
+  }, [map]);
 
   const visible = tab === "agenda" ? dayItems : filaItems;
   const selected =
@@ -255,18 +255,18 @@ export default function App() {
   };
   const scheduleNext = () => {
     if (!firstDraft) {
-      notify("Todas as peças já estão agendadas ou publicadas.");
+      notify("Todas as peças já estão programadas.");
       return;
     }
     open(firstDraft.id);
   };
 
-  /** Data sugerida para um rascunho: o dia escolhido na agenda, com a hora atual. */
+  /** Data sugerida para uma peça sem programar: o dia escolhido na agenda, com a hora atual. */
   const suggestedAt = `${dayKey(day)}T${stamp(now).slice(11, 16)}`;
 
   if (cardId) {
     return solo ? (
-      <SoloCard piece={solo} slot={map[solo.id]} onCopy={copy} toast={toast} />
+      <SoloCard piece={solo} slot={map[solo.id]} legendaParam={new URLSearchParams(window.location.search).get("legenda")} onCopy={copy} toast={toast} />
     ) : (
       <main className="solo">
         <p className="muted">Peça não encontrada.</p>
@@ -287,18 +287,22 @@ export default function App() {
       total={order.length}
       onCaption={(c) => chooseCaption(selected, c)}
       onAt={(at) => {
-        const wasScheduled = map[selected.id]?.programmed;
-        update(selected.id, { at, programmed: false });
-        if (wasScheduled) notify("Data alterada. Toque em Agendar para confirmar.");
+        const programmed = Boolean(map[selected.id]?.programmed);
+        update(selected.id, { at });
+        if (programmed) {
+          setDay(parseAt(at));
+          notify(`Programado para ${format(parseAt(at), "dd/MM 'às' HH:mm")}`);
+        }
       }}
-      onSchedule={(at) => {
-        update(selected.id, { at, programmed: true });
+      onToggle={(at, caption) => {
+        if (map[selected.id]?.programmed) {
+          update(selected.id, { programmed: false });
+          notify("Programação removida.");
+          return;
+        }
+        update(selected.id, { at, programmed: true, caption });
         setDay(parseAt(at));
-        notify(`Agendado para ${format(parseAt(at), "dd/MM 'às' HH:mm")}`);
-      }}
-      onUndo={() => {
-        update(selected.id, { programmed: false });
-        notify("Voltou para rascunho.");
+        notify(`Programado para ${format(parseAt(at), "dd/MM 'às' HH:mm")}`);
       }}
       onMove={(dir) => move(selected.id, dir)}
       onCopy={copy}
@@ -334,12 +338,12 @@ export default function App() {
             </button>
             <button role="tab" type="button" aria-selected={tab === "fila"} className={tab === "fila" ? "on" : ""} onClick={() => setTab("fila")}>
               <ListOrdered aria-hidden size={18} strokeWidth={1.75} /> Fila
-              <span className="count tnum">{counts.rascunho}</span>
+              <span className="count tnum">{counts.sem}</span>
             </button>
           </div>
 
           <p className="summary tnum" aria-live="polite">
-            {counts.rascunho} rascunhos · {counts.agendado} agendados · {counts.publicado} publicados
+            {counts.programado} {counts.programado === 1 ? "programado" : "programados"} · {counts.sem} sem programar
           </p>
 
           {tab === "agenda" ? (
@@ -360,7 +364,7 @@ export default function App() {
                 </ul>
               ) : (
                 <div className="empty">
-                  <p>Nenhuma postagem agendada neste dia.</p>
+                  <p>Nenhuma postagem programada neste dia.</p>
                   {firstDraft ? (
                     <button type="button" className="btn" onClick={scheduleNext}>
                       <Plus aria-hidden size={18} strokeWidth={1.75} /> Agendar a próxima da fila
@@ -469,11 +473,26 @@ function SyncBadge({ sync }: { sync: Sync }) {
 }
 
 function StatusChip({ status }: { status: Status }) {
-  return <span className={`chip chip-${status}`}>{STATUS_LABEL[status]}</span>;
+  return status === "programado" ? <span className="chip chip-programado">Programado</span> : null;
 }
 
+/** Plano B do iPhone: mostra o link num campo para selecionar e copiar. */
+function LinkFallback({ url, onCopy }: { url: string; onCopy: (text: string, done: string) => unknown }) {
+  return (
+    <div className="link-fallback">
+      <input type="text" readOnly value={url} aria-label="Link do card" onFocus={(e) => e.currentTarget.select()} onClick={(e) => e.currentTarget.select()} />
+      <button type="button" className="btn btn-sm" onClick={() => onCopy(url, "Link do card copiado")}>
+        <Copy aria-hidden size={16} strokeWidth={1.75} /> Copiar
+      </button>
+    </div>
+  );
+}
+
+const cardUrl = (piece: Piece, caption: number, nCaptions: number) =>
+  `${window.location.origin}/?card=${piece.id}${nCaptions ? `&legenda=${caption + 1}` : ""}`;
+
 function PostCard({
-  piece, slot, now, active, onOpen, onCopy, onUp, onDown,
+  piece, slot, active, onOpen, onCopy, onUp, onDown,
 }: {
   piece: Piece;
   slot: Slot | undefined;
@@ -485,7 +504,7 @@ function PostCard({
   onDown?: () => void;
 }) {
   const { product, text } = captionOf(piece, slot);
-  const status = statusOf(slot, now);
+  const status = statusOf(slot);
   const story = piece.format === "story";
   const when = slot?.programmed && slot.at ? format(parseAt(slot.at), "dd/MM · HH:mm") : "Sem data";
 
@@ -537,11 +556,11 @@ function PostCard({
   );
 }
 
-function GridTile({ piece, slot, now, active, onOpen }: { piece: Piece; slot: Slot | undefined; now: Date; active?: boolean; onOpen: () => void }) {
+function GridTile({ piece, slot, active, onOpen }: { piece: Piece; slot: Slot | undefined; now: Date; active?: boolean; onOpen: () => void }) {
   const product = productOf(piece);
-  const status = statusOf(slot, now);
+  const status = statusOf(slot);
   return (
-    <button type="button" className={`tile${active ? " active" : ""}`} onClick={onOpen} aria-label={`Abrir ${product.name}, ${FORMAT_LABEL[piece.format]}, ${STATUS_LABEL[status]}`}>
+    <button type="button" className={`tile${active ? " active" : ""}`} onClick={onOpen} aria-label={`Abrir ${product.name}, ${FORMAT_LABEL[piece.format]}${status === "programado" ? ", Programado" : ""}`}>
       <span className="tile-img">
         <DriveImg src={thumb(piece.image, 480)} alt="" loading="lazy" decoding="async" />
       </span>
@@ -648,7 +667,7 @@ function MonthCalendar({ day, today, onDay, countOn }: { day: Date; today: Date;
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, slot, now, suggestedAt, lastCaption, position, total, onCaption, onAt, onSchedule, onUndo, onMove, onCopy, onClose,
+  piece, slot, suggestedAt, lastCaption, position, total, onCaption, onAt, onToggle, onMove, onCopy, onClose,
 }: {
   piece: Piece;
   slot: Slot | undefined;
@@ -659,14 +678,21 @@ function Editor({
   total: number;
   onCaption: (c: number) => void;
   onAt: (at: string) => void;
-  onSchedule: (at: string) => void;
-  onUndo: () => void;
+  onToggle: (at: string, caption: number) => void;
   onMove: (dir: -1 | 1) => void;
-  onCopy: (text: string, done: string, selectId?: string) => void;
+  onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   onClose?: () => void;
 }) {
-  const { product, index, text, total: nCaptions } = captionOf(piece, slot);
-  const status = statusOf(slot, now);
+  // Peça sem programar abre sempre na legenda 1; peça programada mostra a legenda salva.
+  const [capIdx, setCapIdx] = useState(() => (slot?.programmed ? captionOf(piece, slot).index : 0));
+  const { product, index, text, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: capIdx });
+  const chooseCap = (c: number) => {
+    setCapIdx(c);
+    onCaption(c);
+  };
+  const [fallback, setFallback] = useState<string | null>(null);
+  const status = statusOf(slot);
+  const programmed = status === "programado";
   const story = piece.format === "story";
   const value = slot?.at || suggestedAt;
   const date = value.slice(0, 10);
@@ -729,11 +755,11 @@ function Editor({
             <h3 id="legenda" className="block-title">Legenda</h3>
             {nCaptions > 1 ? (
               <div className="switch">
-                <button type="button" className="btn ico" aria-label="Legenda anterior" onClick={() => onCaption((index - 1 + nCaptions) % nCaptions)}>
+                <button type="button" className="btn ico" aria-label="Legenda anterior" onClick={() => chooseCap((index - 1 + nCaptions) % nCaptions)}>
                   <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
                 </button>
                 <span className="tnum small" aria-live="polite">{index + 1} de {nCaptions}</span>
-                <button type="button" className="btn ico" aria-label="Próxima legenda" onClick={() => onCaption((index + 1) % nCaptions)}>
+                <button type="button" className="btn ico" aria-label="Próxima legenda" onClick={() => chooseCap((index + 1) % nCaptions)}>
                   <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
                 </button>
               </div>
@@ -761,19 +787,9 @@ function Editor({
             <input type="time" className="tnum" value={time} onChange={(e) => e.target.value && onAt(`${date}T${e.target.value}`)} />
           </label>
         </div>
-        {status === "rascunho" ? (
-          <button type="button" className="btn btn-primary btn-block" onClick={() => onSchedule(value)}>
-            <Check aria-hidden size={18} strokeWidth={2} /> Agendar para {format(parseAt(value), "dd/MM 'às' HH:mm")}
-          </button>
-        ) : (
-          <div className="btn-row">
-            <p className="muted small tnum">
-              {status === "publicado" ? "Publicado em " : "Agendado para "}
-              {format(parseAt(value), "dd/MM 'às' HH:mm")}
-            </p>
-            <button type="button" className="btn" onClick={onUndo}>Voltar para rascunho</button>
-          </div>
-        )}
+        <button type="button" className="btn btn-toggle" aria-pressed={programmed} onClick={() => onToggle(value, index)}>
+          {programmed ? <Check aria-hidden size={18} strokeWidth={2.25} /> : null} Programado
+        </button>
       </section>
 
       <section className="block" aria-labelledby="fila-t">
@@ -786,10 +802,19 @@ function Editor({
           <button type="button" className="btn btn-sm" disabled={position >= total - 1} onClick={() => onMove(1)}>
             <ArrowDown aria-hidden size={16} strokeWidth={1.75} /> Descer
           </button>
-          <button type="button" className="btn btn-sm" onClick={() => onCopy(`${window.location.origin}/?card=${piece.id}`, "Link do card copiado")}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={async () => {
+              const url = cardUrl(piece, index, nCaptions);
+              const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
+              setFallback(ok ? null : url);
+            }}
+          >
             <Link2 aria-hidden size={16} strokeWidth={1.75} /> Copiar link do card
           </button>
         </div>
+        {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
       </section>
     </div>
   );
@@ -832,15 +857,39 @@ function Sheet({ onClose, children }: { onClose: () => void; children: React.Rea
 }
 
 function SoloCard({
-  piece, slot, onCopy, toast,
+  piece, slot, legendaParam, onCopy, toast,
 }: {
   piece: Piece;
   slot: Slot | undefined;
-  onCopy: (text: string, done: string, selectId?: string) => void;
+  legendaParam: string | null;
+  onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   toast: { text: string; error?: boolean } | null;
 }) {
-  const { product, text } = captionOf(piece, slot);
+  const nAll = productOf(piece).captions.length;
+  const param = Number(legendaParam);
+  const valid = Number.isInteger(param) && param >= 1 && param <= nAll;
+  // Escolha feita aqui não grava no Supabase; sem escolha, segue a legenda salva da peça.
+  const [chosen, setChosen] = useState<number | null>(valid ? param - 1 : null);
+  const saved = captionOf(piece, slot).index;
+  const { product, index, text, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: chosen ?? saved });
+  const [fallback, setFallback] = useState<string | null>(null);
   const story = piece.format === "story";
+  const url = cardUrl(piece, index, nCaptions);
+
+  const choose = (c: number) => {
+    const y = window.scrollY;
+    setChosen(c);
+    setFallback(null);
+    const u = new URL(window.location.href);
+    u.searchParams.set("legenda", String(c + 1));
+    window.history.replaceState(null, "", u.toString());
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  };
+  const copyLink = async () => {
+    const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
+    setFallback(ok ? null : url);
+  };
+
   return (
     <main className="solo">
       <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
@@ -867,7 +916,11 @@ function SoloCard({
             <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
           </button>
         )}
+        <button type="button" className="btn" onClick={copyLink}>
+          <Link2 aria-hidden size={18} strokeWidth={1.75} /> Copiar link do card
+        </button>
       </div>
+      {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
       {story ? (
         <div className="block">
           <p className="block-title">Adesivo de link do story (história)</p>
@@ -875,7 +928,23 @@ function SoloCard({
           <p>{STORY_NAME}</p>
         </div>
       ) : (
-        <p className="caption" id="caption-text">{text}</p>
+        <>
+          {nCaptions > 1 ? (
+            <div className="row-between">
+              <p className="block-title">Legenda</p>
+              <div className="switch">
+                <button type="button" className="btn ico" aria-label="Legenda anterior" onClick={() => choose((index - 1 + nCaptions) % nCaptions)}>
+                  <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
+                </button>
+                <span className="tnum small" aria-live="polite">{index + 1} de {nCaptions}</span>
+                <button type="button" className="btn ico" aria-label="Próxima legenda" onClick={() => choose((index + 1) % nCaptions)}>
+                  <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
+                </button>
+              </div>
+            </div>
+          ) : null}
+          <p className="caption" id="caption-text">{text}</p>
+        </>
       )}
       <div className={`toast${toast ? " on" : ""}${toast?.error ? " erro" : ""}`} role="status" aria-live="polite">{toast?.text}</div>
     </main>

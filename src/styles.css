@@ -130,8 +130,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .card-actions .reorder { display: inline-flex; gap: 8px; margin-left: auto; }
 
 .chip { flex: 0 0 auto; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.02em; }
-.chip-agendado { border-color: var(--lime); color: var(--lime); }
-.chip-publicado { color: var(--fg); }
+.chip-programado { border-color: var(--lime); color: var(--lime); }
 
 /* ---------- grade ---------- */
 .grid { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 8px; }
@@ -170,9 +169,21 @@ ul { list-style: none; margin: 0; padding: 0; }
 .caption { white-space: pre-wrap; font-size: 15px; line-height: 1.6; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 16px; max-height: 320px; overflow: auto; user-select: text; }
 .field-box { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); }
 .field-box .btn { margin-top: 4px; }
-.when { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.when label { display: flex; flex-direction: column; gap: 4px; }
-.when input { min-height: 48px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font-size: 16px; width: 100%; }
+.when { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; width: 100%; min-width: 0; }
+.when label { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.when input {
+  display: block; min-height: 48px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong);
+  background: var(--bg); color: var(--fg); font-size: 16px; line-height: 48px;
+  width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box;
+  -webkit-appearance: none; appearance: none; text-align: left;
+}
+.when input::-webkit-date-and-time-value { text-align: left; min-width: 0; }
+.when input::-webkit-datetime-edit { min-width: 0; padding: 0; }
+.btn-toggle { align-self: flex-start; background: transparent; border-color: var(--line-strong); color: var(--fg); }
+.btn-toggle[aria-pressed="true"] { background: var(--lime); border-color: var(--lime); color: var(--on-lime); font-weight: 700; }
+.btn-toggle[aria-pressed="true"]:hover:not(:disabled) { background: #d6f53d; border-color: #d6f53d; }
+.link-fallback { display: flex; gap: 8px; align-items: center; width: 100%; }
+.link-fallback input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: var(--r-sm); border: 1px solid var(--line-strong); background: var(--bg); color: var(--fg); font-size: 16px; -webkit-user-select: text; user-select: text; }
 .when input:focus { border-color: var(--lime); outline: none; }
 
 /* ---------- folha do celular ---------- */

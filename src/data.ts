@@ -5,7 +5,7 @@ export type Product = { id: string; name: string; captions: string[] };
 export type Piece = { id: string; product: string; format: Format; image: string; w: number; h: number };
 export type Slot = { at: string | null; caption: number; programmed: boolean };
 export type GradeMap = Record<string, Slot>;
-export type Status = "rascunho" | "agendado" | "publicado";
+export type Status = "programado" | "sem";
 
 type Raw = { products: Product[]; pieces: Array<Piece & { bytes?: number }> };
 const data = raw as Raw;
@@ -52,9 +52,9 @@ const pad = (n: number) => String(n).padStart(2, "0");
 export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const stamp = (d: Date) => `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-export function statusOf(slot: Slot | undefined, now: Date): Status {
-  if (!slot?.programmed || !slot.at) return "rascunho";
-  return parseAt(slot.at).getTime() <= now.getTime() ? "publicado" : "agendado";
+/** Status simples: programado ou não. Não muda sozinho quando o horário passa. */
+export function statusOf(slot: Slot | undefined): Status {
+  return slot?.programmed ? "programado" : "sem";
 }
 
 export function captionOf(piece: Piece, slot: Slot | undefined) {
