@@ -1,0 +1,117 @@
+import raw from "./catalog.json";
+
+export type Format = "post" | "story";
+export type Product = { id: string; name: string; captions: string[] };
+export type Piece = { id: string; product: string; format: Format; image: string; w: number; h: number };
+export type Slot = { at: string | null; caption: number; programmed: boolean };
+export type GradeMap = Record<string, Slot>;
+export type Status = "rascunho" | "agendado" | "publicado";
+
+type Raw = { products: Product[]; pieces: Array<Piece & { bytes?: number }> };
+const data = raw as Raw;
+
+export const STORY_LINK = "https://wa.me/5531988551275";
+export const STORY_NAME = "FAÇA SEU PEDIDO PELO WHATSAPP";
+
+export const products: Product[] = data.products;
+const productOrder = new Map(products.map((p, i) => [p.id, i]));
+
+export const pieces: Piece[] = data.pieces
+  .map(({ bytes: _b, ...piece }) => piece)
+  .sort((a, b) => {
+    if (a.format !== b.format) return a.format === "story" ? -1 : 1;
+    const byProduct = (productOrder.get(a.product) ?? 0) - (productOrder.get(b.product) ?? 0);
+    if (byProduct) return byProduct;
+    return a.id.localeCompare(b.id, "pt");
+  });
+
+const pieceMap = new Map(pieces.map((p) => [p.id, p]));
+export const pieceById = (id: string) => pieceMap.get(id) ?? null;
+export function productOf(piece: Piece): Product {
+  return products.find((p) => p.id === piece.product) ?? { id: piece.product, name: piece.product, captions: [] };
+}
+
+export function driveId(src: string) {
+  return src.split("/d/")[1]?.split(/[?#=]/)[0] ?? "";
+}
+export const thumb = (src: string, w: number) => {
+  const id = driveId(src);
+  return id ? `https://lh3.googleusercontent.com/d/${id}=w${w}` : src;
+};
+export const driveView = (src: string) => `https://drive.google.com/file/d/${driveId(src)}/view`;
+export const driveDownload = (src: string) => `https://drive.google.com/uc?export=download&id=${driveId(src)}`;
+
+/* ---------- datas locais "AAAA-MM-DDTHH:mm" (mesmo formato do app original) ---------- */
+export function parseAt(at: string): Date {
+  const [d, t = "00:00"] = at.split("T");
+  const [y, m, day] = d.split("-").map(Number);
+  const [h, min] = t.split(":").map(Number);
+  return new Date(y, m - 1, day, h, min, 0, 0);
+}
+const pad = (n: number) => String(n).padStart(2, "0");
+export const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const stamp = (d: Date) => `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+export function statusOf(slot: Slot | undefined, now: Date): Status {
+  if (!slot?.programmed || !slot.at) return "rascunho";
+  return parseAt(slot.at).getTime() <= now.getTime() ? "publicado" : "agendado";
+}
+
+export function captionOf(piece: Piece, slot: Slot | undefined) {
+  const product = productOf(piece);
+  const total = product.captions.length;
+  const index = slot?.caption ?? 0;
+  const safe = total ? ((index % total) + total) % total : 0;
+  return { product, index: safe, text: product.captions[safe] ?? "", total };
+}
+
+/** Mesma regra do app original para legendas gravadas pela distribuição antiga. */
+export function normalizeCaption(piece: Piece, stored: number | undefined) {
+  const posts = pieces.filter((p) => p.product === piece.product && p.format === "post");
+  const spread = Math.max(0, posts.findIndex((p) => p.id === piece.id));
+  const total = productOf(piece).captions.length;
+  const legacy = total ? spread % total : 0;
+  if (stored == null || (legacy !== 0 && stored === legacy)) return 0;
+  return stored;
+}
+
+/* ---------- armazenamento no aparelho ---------- */
+const LOCAL = "iron-grade-v1";
+export function loadLocal(): GradeMap {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(LOCAL) ?? "{}") as Record<string, Partial<Slot>>;
+    const map: GradeMap = {};
+    for (const [id, s] of Object.entries(parsed ?? {})) {
+      if (!s || typeof s !== "object") continue;
+      map[id] = {
+        at: typeof s.at === "string" ? s.at : null,
+        caption: typeof s.caption === "number" ? s.caption : 0,
+        programmed: Boolean(s.programmed),
+      };
+    }
+    return map;
+  } catch {
+    return {};
+  }
+}
+export function saveLocal(map: GradeMap) {
+  try {
+    localStorage.setItem(LOCAL, JSON.stringify(map));
+  } catch {
+    /* sem espaço */
+  }
+}
+export function readPref(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+export function writePref(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    /* ignora */
+  }
+}
