@@ -319,6 +319,17 @@ export default function App() {
 
   const closeSheet = useCallback(() => setSheetOpen(false), []);
   const closeDetail = useCallback(() => setSelectedId(null), []);
+  /** Logo: volta à página inicial (Programados, Tudo, lista), fecha o editor, sem recarregar. */
+  const goHome = () => {
+    setSheetOpen(false);
+    setSelectedId(null);
+    setTab("programados");
+    setFiltro("tudo");
+    setLayout("lista");
+    setBusca("");
+    setBuscaOpen(false);
+    window.scrollTo(0, 0);
+  };
 
   const open = (id: string) => {
     setSelectedId(id);
@@ -402,7 +413,9 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-in">
           <span className="topbar-title">Postagem</span>
-          <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
+          <button type="button" className="brand-btn" aria-label="Página inicial" onClick={goHome}>
+            <img src="/marca.png" alt="" className="brand" width={113} height={40} />
+          </button>
           <span className="topbar-spacer" aria-hidden />
         </div>
       </header>
@@ -425,7 +438,7 @@ export default function App() {
           {tab === "agenda" ? (
             <>
               {desktop ? (
-                <MonthCalendar day={day} today={now} onDay={setDay} countOn={(d) => programmedOn(d).length} />
+                <MobileCalendar day={day} today={now} onDay={setDay} itemsOn={programmedOn} vista={vista} onVista={setVista} />
               ) : (
                 <>
                   <MobileCalendar day={day} today={now} onDay={setDay} itemsOn={programmedOn} vista={vista} onVista={setVista} />
@@ -763,50 +776,6 @@ function MobileCalendar({
           })}
         </div>
       )}
-    </div>
-  );
-}
-
-function MonthCalendar({ day, today, onDay, countOn }: { day: Date; today: Date; onDay: (d: Date) => void; countOn: (d: Date) => number }) {
-  const start = startOfWeek(startOfMonth(day), { weekStartsOn: 1 });
-  const end = endOfWeek(endOfMonth(day), { weekStartsOn: 1 });
-  const days: Date[] = [];
-  for (let d = start; d <= end; d = addDays(d, 1)) days.push(d);
-  const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
-  return (
-    <div className="month">
-      <div className="week-head">
-        <button type="button" className="btn ico" aria-label="Mês anterior" onClick={() => onDay(startOfMonth(addMonths(day, -1)))}>
-          <ChevronLeft aria-hidden size={20} strokeWidth={1.75} />
-        </button>
-        <p className="week-title">{cap(format(day, "MMMM yyyy", { locale: ptBR }))}</p>
-        <button type="button" className="btn btn-sm" onClick={() => onDay(new Date())} disabled={isSameDay(day, today)}>Hoje</button>
-        <button type="button" className="btn ico" aria-label="Próximo mês" onClick={() => onDay(startOfMonth(addMonths(day, 1)))}>
-          <ChevronRight aria-hidden size={20} strokeWidth={1.75} />
-        </button>
-      </div>
-      <div className="month-grid" role="group" aria-label="Dias do mês">
-        {weekdays.map((w) => (
-          <span key={w} className="month-wd" aria-hidden>{w}</span>
-        ))}
-        {days.map((d) => {
-          const n = countOn(d);
-          const sel = isSameDay(d, day);
-          return (
-            <button
-              key={dayKey(d)}
-              type="button"
-              className={`month-day tnum${sel ? " sel" : ""}${isSameDay(d, today) ? " today" : ""}${isSameMonth(d, day) ? "" : " out"}`}
-              aria-current={sel ? "date" : undefined}
-              aria-label={`${format(d, "d 'de' MMMM", { locale: ptBR })}${n ? `, ${n} ${n === 1 ? "postagem" : "postagens"}` : ""}`}
-              onClick={() => onDay(d)}
-            >
-              {format(d, "d")}
-              {n ? <span className="month-n">{n}</span> : null}
-            </button>
-          );
-        })}
-      </div>
     </div>
   );
 }
