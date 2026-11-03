@@ -62,7 +62,26 @@ export function captionOf(piece: Piece, slot: Slot | undefined) {
   const total = product.captions.length;
   const index = slot?.caption ?? 0;
   const safe = total ? ((index % total) + total) % total : 0;
-  return { product, index: safe, text: product.captions[safe] ?? "", total };
+  const original = product.captions[safe] ?? "";
+  return { product, index: safe, text: customCaption(piece.id, safe) ?? original, original, total };
+}
+
+/* ---------- legenda editada (só neste aparelho: a tabela não tem campo para texto) ---------- */
+const customKey = (pieceId: string, index: number) => `postagem.legenda.${pieceId}.${index}`;
+export function customCaption(pieceId: string, index: number): string | null {
+  try {
+    return localStorage.getItem(customKey(pieceId, index));
+  } catch {
+    return null;
+  }
+}
+export function saveCustomCaption(pieceId: string, index: number, text: string, original: string) {
+  try {
+    if (!text.trim() || text === original) localStorage.removeItem(customKey(pieceId, index));
+    else localStorage.setItem(customKey(pieceId, index), text);
+  } catch {
+    /* sem armazenamento disponível */
+  }
 }
 
 /** Mesma regra do app original para legendas gravadas pela distribuição antiga. */

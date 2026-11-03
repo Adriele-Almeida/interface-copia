@@ -8,7 +8,7 @@ import {
   Images, LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, X,
 } from "lucide-react";
 import {
-  STORY_LINK, STORY_NAME, captionOf, dayKey, driveDownload, driveView, loadLocal, normalizeCaption, parseAt,
+  STORY_LINK, STORY_NAME, captionOf, saveCustomCaption, dayKey, driveDownload, driveView, loadLocal, normalizeCaption, parseAt,
   pieceById, pieces, productOf, readPref, saveLocal, stamp, statusOf, thumb, writePref,
   type GradeMap, type Piece, type Slot, type Status,
 } from "./data";
@@ -17,6 +17,7 @@ import { pullFila, pullProgramacao, pushSlot, pushUltima } from "./remote";
 type Sync = "carregando" | "salvo" | "salvando" | "offline";
 type Tab = "agenda" | "pecas";
 type Filtro = "tudo" | "post" | "story";
+type Vista = "mes" | "semana" | "dia";
 
 const FORMAT_LABEL = { post: "Post", story: "Story" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -91,6 +92,7 @@ export default function App() {
   const [busca, setBusca] = useState("");
   const [buscaOpen, setBuscaOpen] = useState(false);
   const [layout, setLayout] = useState<"lista" | "grade">(() => (readPref("postagem.layout") === "grade" ? "grade" : "lista"));
+  const [vista, setVista] = useState<Vista>("mes");
   const [listaDia, setListaDia] = useState<boolean>(() => readPref("postagem.listaDia") === "1");
   const [cols, setCols] = useState<number>(() => Number(readPref("postagem.colunas")) || 3);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
@@ -219,7 +221,6 @@ export default function App() {
     [map, ordered],
   );
   const dayItems = programmedOn(day);
-  const firstDraft = ordered.find((p) => statusOf(map[p.id]) === "sem") ?? null;
   const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   // Sem fila: programadas por data e hora; depois as sem programar, na ordem de sempre.
   const byDate = useMemo(() => {
@@ -238,11 +239,10 @@ export default function App() {
     return c;
   }, [map]);
 
-  const visible = tab === "agenda" ? dayItems : pecasItems;
-  const selected =
-    (selectedId && pieceById(selectedId)) || (desktop ? visible[0] ?? firstDraft ?? null : null);
+  const selected = selectedId ? pieceById(selectedId) : null;
 
   const closeSheet = useCallback(() => setSheetOpen(false), []);
+  const closeDetail = useCallback(() => setSelectedId(null), []);
 
   const open = (id: string) => {
     setSelectedId(id);
@@ -290,13 +290,27 @@ export default function App() {
         notify(`Programado para ${format(parseAt(at), "dd/MM 'às' HH:mm")}`);
       }}
       onCopy={copy}
-      onClose={desktop ? undefined : closeSheet}
+      onClose={desktop ? closeDetail : closeSheet}
     />
-  ) : (
-    <div className="empty-detail">
-      <CalendarDays aria-hidden size={32} strokeWidth={1.5} />
-      <p>Escolha uma peça para ver os detalhes.</p>
-    </div>
+  ) : null;
+
+  const dayList = (
+    <>
+      <h2 className="day-title">{cap(format(day, "EEEE, d 'de' MMMM", { locale: ptBR }))}</h2>
+      {dayItems.length ? (
+        <ul className="cards">
+          {dayItems.map((p) => (
+            <li key={p.id}>
+              <PostCard piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} onCopy={copy} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="empty">
+          <p>Nenhuma postagem programada neste dia.</p>
+        </div>
+      )}
+    </>
   );
 
   return (
@@ -304,13 +318,13 @@ export default function App() {
       <a className="skip" href="#conteudo">Pular para o conteúdo</a>
       <header className="topbar">
         <div className="topbar-in">
-          <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
           <span className="topbar-title">Postagem</span>
+          <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
           <SyncBadge sync={sync} />
         </div>
       </header>
 
-      <div className="layout" id="conteudo">
+      <div className={`layout${desktop && editor ? " has-detail" : ""}`} id="conteudo">
         <section className="col-main" aria-label="Agenda e peças">
           <div className="tabs" role="tablist" aria-label="Visualização">
             <button role="tab" type="button" aria-selected={tab === "agenda"} className={tab === "agenda" ? "on" : ""} onClick={() => setTab("agenda")}>
@@ -318,7 +332,6 @@ export default function App() {
             </button>
             <button role="tab" type="button" aria-selected={tab === "pecas"} className={tab === "pecas" ? "on" : ""} onClick={() => setTab("pecas")}>
               <Images aria-hidden size={18} strokeWidth={1.75} /> Peças
-              <span className="count tnum">{counts.sem}</span>
             </button>
           </div>
 
@@ -332,31 +345,16 @@ export default function App() {
                 <MonthCalendar day={day} today={now} onDay={setDay} countOn={(d) => programmedOn(d).length} />
               ) : (
                 <>
-                  <MobileCalendar day={day} today={now} onDay={setDay} itemsOn={programmedOn} onOpen={open} />
-                  <label className="toggle-row">
-                    <input type="checkbox" checked={listaDia} onChange={(e) => setListaDia(e.target.checked)} />
-                    <span>Mostrar lista do dia</span>
-                  </label>
+                  <MobileCalendar day={day} today={now} onDay={setDay} itemsOn={programmedOn} vista={vista} onVista={setVista} />
+                  {vista === "dia" ? null : (
+                    <label className="toggle-row">
+                      <input type="checkbox" checked={listaDia} onChange={(e) => setListaDia(e.target.checked)} />
+                      <span>Mostrar lista do dia</span>
+                    </label>
+                  )}
                 </>
               )}
-              {desktop || listaDia ? (
-                <>
-              <h2 className="day-title">{cap(format(day, "EEEE, d 'de' MMMM", { locale: ptBR }))}</h2>
-              {dayItems.length ? (
-                <ul className="cards">
-                  {dayItems.map((p) => (
-                    <li key={p.id}>
-                      <PostCard piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} onCopy={copy} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="empty">
-                  <p>Nenhuma postagem programada neste dia.</p>
-                </div>
-              )}
-                </>
-              ) : null}
+              {desktop || listaDia || vista === "dia" ? dayList : null}
             </>
           ) : (
             <>
@@ -402,7 +400,6 @@ export default function App() {
                     <Search aria-hidden size={18} strokeWidth={1.75} />
                   </button>
                 )}
-                <div className="row-between">
                   <div className="seg" role="group" aria-label="Filtrar por formato">
                     {(["tudo", "post", "story"] as const).map((f) => (
                       <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)}>
@@ -428,7 +425,6 @@ export default function App() {
                       </>
                     ) : null}
                   </div>
-                </div>
               </div>
               <p className="muted small tnum" aria-live="polite">
                 {pecasItems.length} {pecasItems.length === 1 ? "peça" : "peças"}
@@ -465,7 +461,7 @@ export default function App() {
           )}
         </section>
 
-        {desktop ? <aside className="col-detail" aria-label="Detalhes da peça">{editor}</aside> : null}
+        {desktop && editor ? <aside className="col-detail" aria-label="Detalhes da peça">{editor}</aside> : null}
       </div>
 
       {!desktop && sheetOpen && selected ? <Sheet onClose={closeSheet}>{editor}</Sheet> : null}
@@ -481,11 +477,12 @@ export default function App() {
 
 function SyncBadge({ sync }: { sync: Sync }) {
   const label =
-    sync === "carregando" ? "Carregando" : sync === "salvando" ? "Salvando" : sync === "salvo" ? "Salvo" : "Sem conexão: salvo neste aparelho";
+    sync === "carregando" ? "Carregando" : sync === "salvando" ? "Salvando" : sync === "salvo" ? "Salvo" : "Falhou: salvo só neste aparelho";
+  const tone = sync === "salvo" ? "ok" : sync === "offline" ? "erro" : "sync";
   return (
-    <span className={`sync sync-${sync}`} role="status" title={label}>
+    <span className={`sync sync-${tone}`} role="status" title={label} aria-label={`Status: ${label}`}>
+      <span className="sync-text" aria-hidden>Status</span>
       <span className="dot" aria-hidden />
-      <span className="sync-text">{label}</span>
     </span>
   );
 }
@@ -572,8 +569,13 @@ function GridTile({ piece, slot, active, onOpen }: { piece: Piece; slot: Slot | 
       </span>
       <span className="tile-name">{product.name}</span>
       <span className="tile-meta">
-        <span className="muted small">{FORMAT_LABEL[piece.format]}</span>
-        <StatusChip status={status} />
+        <span className="tile-format">{FORMAT_LABEL[piece.format]}</span>
+        {status === "programado" ? (
+          <span className="chip chip-programado tile-chip" title="Programado">
+            <Check aria-hidden size={12} strokeWidth={2.5} />
+            <span className="tile-chip-text">Programado</span>
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -581,13 +583,10 @@ function GridTile({ piece, slot, active, onOpen }: { piece: Piece; slot: Slot | 
 
 /* ---------- calendário ---------- */
 
-type Vista = "mes" | "semana" | "dia";
-
 /** Calendário do celular: mês, semana ou dia, com as miniaturas das peças programadas. */
 function MobileCalendar({
-  day, today, onDay, itemsOn, onOpen,
-}: { day: Date; today: Date; onDay: (d: Date) => void; itemsOn: (d: Date) => Piece[]; onOpen: (id: string) => void }) {
-  const [vista, setVista] = useState<Vista>("mes");
+  day, today, onDay, itemsOn, vista, onVista,
+}: { day: Date; today: Date; onDay: (d: Date) => void; itemsOn: (d: Date) => Piece[]; vista: Vista; onVista: (v: Vista) => void }) {
   const weekdays = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
   let days: Date[] = [];
   if (vista === "mes") {
@@ -606,17 +605,10 @@ function MobileCalendar({
     vista === "dia" ? cap(format(day, "EEE, d 'de' MMM", { locale: ptBR })) : cap(format(day, "MMMM yyyy", { locale: ptBR }));
   const thumbs = (items: Piece[]) =>
     items.map((p) => (
-      <button
-        key={p.id}
-        type="button"
-        className={`mcal-thumb tile-img tile-${p.format}`}
-        aria-label={`Abrir ${productOf(p).name}, ${FORMAT_LABEL[p.format]}`}
-        onClick={() => onOpen(p.id)}
-      >
-        <DriveImg src={thumb(p.image, vista === "dia" ? 320 : 120)} alt="" loading="lazy" decoding="async" />
-      </button>
+      <span key={p.id} className={`mcal-thumb tile-img tile-${p.format}`}>
+        <DriveImg src={thumb(p.image, 120)} alt="" loading="lazy" decoding="async" />
+      </span>
     ));
-  const dayItems = vista === "dia" ? itemsOn(day) : [];
 
   return (
     <div className="month mcal">
@@ -632,18 +624,12 @@ function MobileCalendar({
       </div>
       <div className="seg mcal-vista" role="group" aria-label="Visualização do calendário">
         {(["mes", "semana", "dia"] as const).map((v) => (
-          <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}>
+          <button key={v} type="button" aria-pressed={vista === v} onClick={() => onVista(v)}>
             {v === "mes" ? "Mês" : v === "semana" ? "Semana" : "Dia"}
           </button>
         ))}
       </div>
-      {vista === "dia" ? (
-        dayItems.length ? (
-          <div className="mcal-dayview">{thumbs(dayItems)}</div>
-        ) : (
-          <p className="muted small mcal-none">Nenhuma postagem programada neste dia.</p>
-        )
-      ) : (
+      {vista === "dia" ? null : (
         <div className={`month-grid mcal-grid${vista === "semana" ? " mcal-week" : ""}`} role="group" aria-label="Dias">
           {weekdays.map((w) => (
             <span key={w} className="month-wd" aria-hidden>{w}</span>
@@ -653,21 +639,20 @@ function MobileCalendar({
             const n = items.length;
             const sel = isSameDay(d, day);
             return (
-              <div
+              <button
                 key={dayKey(d)}
+                type="button"
                 className={`mcal-day tnum${sel ? " sel" : ""}${isSameDay(d, today) ? " today" : ""}${vista === "mes" && !isSameMonth(d, day) ? " out" : ""}`}
+                aria-current={sel ? "date" : undefined}
+                aria-label={`${format(d, "d 'de' MMMM", { locale: ptBR })}${n ? `, ${n} ${n === 1 ? "postagem" : "postagens"}` : ""}. Ver as peças do dia`}
+                onClick={() => {
+                  onDay(d);
+                  onVista("dia");
+                }}
               >
-                <button
-                  type="button"
-                  className="mcal-num"
-                  aria-current={sel ? "date" : undefined}
-                  aria-label={`${format(d, "d 'de' MMMM", { locale: ptBR })}${n ? `, ${n} ${n === 1 ? "postagem" : "postagens"}` : ""}`}
-                  onClick={() => onDay(d)}
-                >
-                  {format(d, "d")}
-                </button>
-                {n ? <div className="mcal-thumbs">{thumbs(items)}</div> : null}
-              </div>
+                <span className="mcal-num">{format(d, "d")}</span>
+                {n ? <span className="mcal-thumbs">{thumbs(items)}</span> : null}
+              </button>
             );
           })}
         </div>
@@ -737,23 +722,23 @@ function Editor({
 }) {
   // Peça sem programar abre sempre na legenda 1; peça programada mostra a legenda salva.
   const [capIdx, setCapIdx] = useState(() => (slot?.programmed ? captionOf(piece, slot).index : 0));
-  const { product, index, text, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: capIdx });
-  const rootRef = useRef<HTMLDivElement>(null);
-  const keep = useRef<{ el: HTMLElement | null; top: number; y: number } | null>(null);
+  const [, setEdits] = useState(0);
+  const { product, index, text, original, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: capIdx });
+  const keeper = useScrollKeeper<HTMLDivElement>();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
   const chooseCap = (c: number) => {
-    // Guarda a rolagem (folha do celular, coluna do computador e página) para não pular ao trocar a legenda.
-    const el = rootRef.current?.closest<HTMLElement>(".sheet, .col-detail") ?? null;
-    keep.current = { el, top: el?.scrollTop ?? 0, y: window.scrollY };
+    keeper.hold(true);
+    setEditing(false);
     setCapIdx(c);
     onCaption(c);
   };
-  useLayoutEffect(() => {
-    const k = keep.current;
-    if (!k) return;
-    keep.current = null;
-    if (k.el) k.el.scrollTop = k.top;
-    if (window.scrollY !== k.y) window.scrollTo(0, k.y);
-  }, [capIdx]);
+  useLayoutEffect(() => keeper.restore(), [capIdx, keeper]);
+  const saveEdit = () => {
+    saveCustomCaption(piece.id, index, draft, original);
+    setEdits((n) => n + 1);
+    setEditing(false);
+  };
   const [fallback, setFallback] = useState<string | null>(null);
   const status = statusOf(slot);
   const programmed = status === "programado";
@@ -765,12 +750,12 @@ function Editor({
   const hasClose = Boolean(onClose);
   useEffect(() => {
     // Foca o botão Fechar só quando a folha abre, não a cada atualização.
-    if (hasClose) closeRef.current?.focus();
+    if (hasClose) closeRef.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
-    <div className="editor" ref={rootRef}>
+    <div className="editor" ref={keeper.root}>
       <div className="editor-head">
         <div>
           <h2 className="editor-title">{product.name}</h2>
@@ -821,10 +806,21 @@ function Editor({
           <div className="row-between">
             <h3 id="legenda" className="block-title">Legenda</h3>
             {nCaptions > 1 ? (
-              <CaptionSelect value={index} total={nCaptions} onChange={chooseCap} />
+              <CaptionPicker value={index} total={nCaptions} onChange={chooseCap} onHold={keeper.hold} onRestore={keeper.restore} />
             ) : null}
           </div>
-          <p className="caption" id="caption-text">{text}</p>
+          <CaptionText
+            text={text}
+            editing={editing}
+            draft={draft}
+            onDraft={setDraft}
+            onEdit={() => {
+              setDraft(text);
+              setEditing(true);
+            }}
+            onSave={saveEdit}
+            onCancel={() => setEditing(false)}
+          />
           <button type="button" className="btn btn-block" onClick={() => onCopy(text, "Legenda copiada", "caption-text")}>
             <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
           </button>
@@ -868,17 +864,106 @@ function Editor({
   );
 }
 
-/** Escolha da legenda numa lista: "Legenda 1", "Legenda 2"... */
-function CaptionSelect({ value, total, onChange }: { value: number; total: number; onChange: (c: number) => void }) {
+/**
+ * Mantém a rolagem parada ao trocar a legenda. No iPhone, tocar na lista de legendas foca o campo e o Safari
+ * rola a folha para mostrá-lo; ao trocar o texto, a altura muda e a rolagem é cortada. Aqui a posição é
+ * guardada antes do toque, a altura é travada e a posição volta depois da troca.
+ */
+function useScrollKeeper<T extends HTMLElement>() {
+  const root = useRef<T>(null);
+  const saved = useRef<{ el: HTMLElement | null; top: number; y: number } | null>(null);
+  /** soft: só guarda se ainda não houver posição guardada pelo toque (evita gravar a posição já rolada pelo Safari). */
+  const hold = useCallback((soft = false) => {
+    if (soft && saved.current) return;
+    const r = root.current;
+    const el = r?.closest<HTMLElement>(".sheet, .col-detail") ?? null;
+    if (r) r.style.minHeight = `${r.offsetHeight}px`;
+    saved.current = { el, top: el?.scrollTop ?? 0, y: window.scrollY };
+  }, []);
+  const restore = useCallback(() => {
+    const k = saved.current;
+    if (!k) return;
+    const apply = () => {
+      if (k.el && k.el.scrollTop !== k.top) k.el.scrollTop = k.top;
+      if (window.scrollY !== k.y) window.scrollTo(0, k.y);
+    };
+    apply();
+    requestAnimationFrame(apply);
+    window.setTimeout(apply, 80);
+    window.setTimeout(() => {
+      apply();
+      if (saved.current === k) saved.current = null;
+    }, 400);
+  }, []);
+  return useMemo(() => ({ root, hold, restore }), [hold, restore]);
+}
+
+/** Setas e lista "Legenda 1", "Legenda 2"... juntas. */
+function CaptionPicker({
+  value, total, onChange, onHold, onRestore,
+}: { value: number; total: number; onChange: (c: number) => void; onHold: () => void; onRestore: () => void }) {
   return (
-    <span className="cap-select">
-      <select aria-label="Escolher legenda" value={value} onChange={(e) => onChange(Number(e.target.value))}>
-        {Array.from({ length: total }, (_, i) => (
-          <option key={i} value={i}>Legenda {i + 1}</option>
-        ))}
-      </select>
-      <ChevronDown aria-hidden size={18} strokeWidth={1.75} />
-    </span>
+    <div className="cap-picker">
+      <button type="button" className="btn ico" aria-label="Legenda anterior" onPointerDown={() => onHold()} onClick={() => onChange((value - 1 + total) % total)}>
+        <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
+      </button>
+      <span className="cap-select">
+        <select
+          aria-label="Escolher legenda"
+          value={value}
+          onPointerDown={() => onHold()}
+          onTouchStart={() => onHold()}
+          onBlur={onRestore}
+          onChange={(e) => {
+            onChange(Number(e.target.value));
+            e.currentTarget.blur();
+          }}
+        >
+          {Array.from({ length: total }, (_, i) => (
+            <option key={i} value={i}>Legenda {i + 1}</option>
+          ))}
+        </select>
+        <ChevronDown aria-hidden size={18} strokeWidth={1.75} />
+      </span>
+      <button type="button" className="btn ico" aria-label="Próxima legenda" onPointerDown={() => onHold()} onClick={() => onChange((value + 1) % total)}>
+        <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
+      </button>
+    </div>
+  );
+}
+
+/** Texto da legenda com lápis para editar (Salvar / Cancelar). */
+function CaptionText({
+  text, editing, draft, onDraft, onEdit, onSave, onCancel,
+}: {
+  text: string;
+  editing: boolean;
+  draft: string;
+  onDraft: (t: string) => void;
+  onEdit: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  if (editing) {
+    return (
+      <div className="caption-edit">
+        <textarea aria-label="Editar legenda" value={draft} onChange={(e) => onDraft(e.target.value)} rows={10} />
+        <div className="btn-row">
+          <button type="button" className="btn btn-primary" onClick={onSave}>
+            <Check aria-hidden size={18} strokeWidth={2.25} /> Salvar
+          </button>
+          <button type="button" className="btn" onClick={onCancel}>Cancelar</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="caption-wrap">
+      <p className="caption" id="caption-text">{text}</p>
+      <button type="button" className="btn ico caption-pencil" aria-label="Editar legenda" onClick={onEdit}>
+        <Pencil aria-hidden size={16} strokeWidth={1.75} />
+      </button>
+    </div>
   );
 }
 
@@ -935,27 +1020,32 @@ function SoloCard({
   // Escolha feita aqui não grava no Supabase; sem escolha, segue a legenda salva da peça.
   const [chosen, setChosen] = useState<number | null>(valid ? param - 1 : null);
   const saved = captionOf(piece, slot).index;
-  const { product, index, text, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: chosen ?? saved });
+  const [, setEdits] = useState(0);
+  const { product, index, text, original, total: nCaptions } = captionOf(piece, { at: null, programmed: false, caption: chosen ?? saved });
+  const keeper = useScrollKeeper<HTMLElement>();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
   const [fallback, setFallback] = useState<string | null>(null);
   const story = piece.format === "story";
   const url = cardUrl(piece, index, nCaptions);
 
   const choose = (c: number) => {
-    const y = window.scrollY;
+    keeper.hold(true);
+    setEditing(false);
     setChosen(c);
     setFallback(null);
     const u = new URL(window.location.href);
     u.searchParams.set("legenda", String(c + 1));
     window.history.replaceState(null, "", u.toString());
-    requestAnimationFrame(() => window.scrollTo(0, y));
   };
+  useLayoutEffect(() => keeper.restore(), [chosen, keeper]);
   const copyLink = async () => {
     const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
     setFallback(ok ? null : url);
   };
 
   return (
-    <main className="solo">
+    <main className="solo" ref={keeper.root}>
       <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
       <div className={`preview${story ? " preview-story" : ""}`}>
         <DriveImg src={thumb(piece.image, 960)} alt={`${product.name}, ${FORMAT_LABEL[piece.format]}`} />
@@ -996,10 +1086,25 @@ function SoloCard({
           {nCaptions > 1 ? (
             <div className="row-between">
               <p className="block-title">Legenda</p>
-              <CaptionSelect value={index} total={nCaptions} onChange={choose} />
+              <CaptionPicker value={index} total={nCaptions} onChange={choose} onHold={keeper.hold} onRestore={keeper.restore} />
             </div>
           ) : null}
-          <p className="caption" id="caption-text">{text}</p>
+          <CaptionText
+            text={text}
+            editing={editing}
+            draft={draft}
+            onDraft={setDraft}
+            onEdit={() => {
+              setDraft(text);
+              setEditing(true);
+            }}
+            onSave={() => {
+              saveCustomCaption(piece.id, index, draft, original);
+              setEdits((n) => n + 1);
+              setEditing(false);
+            }}
+            onCancel={() => setEditing(false)}
+          />
         </>
       )}
       <div className={`toast${toast ? " on" : ""}${toast?.error ? " erro" : ""}`} role="status" aria-live="polite">{toast?.text}</div>
