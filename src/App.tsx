@@ -4,7 +4,7 @@ import {
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink,
+  CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink,
   LayoutGrid, Link2, List, ListOrdered, Minus, Pencil, Plus, Search, X,
 } from "lucide-react";
 import {
@@ -18,7 +18,7 @@ type Sync = "carregando" | "salvo" | "salvando" | "offline";
 type Tab = "agenda" | "fila";
 type Filtro = "tudo" | "post" | "story";
 
-const FORMAT_LABEL = { post: "Post (publicação)", story: "Story (história)" } as const;
+const FORMAT_LABEL = { post: "Post", story: "Story" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /* ---------- cópia com plano B ---------- */
@@ -253,13 +253,6 @@ export default function App() {
     setSelectedId(id);
     if (!desktop) setSheetOpen(true);
   };
-  const scheduleNext = () => {
-    if (!firstDraft) {
-      notify("Todas as peças já estão programadas.");
-      return;
-    }
-    open(firstDraft.id);
-  };
 
   /** Data sugerida para uma peça sem programar: o dia escolhido na agenda, com a hora atual. */
   const suggestedAt = `${dayKey(day)}T${stamp(now).slice(11, 16)}`;
@@ -323,10 +316,6 @@ export default function App() {
           <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
           <span className="topbar-title">Postagem</span>
           <SyncBadge sync={sync} />
-          <button type="button" className="btn btn-primary" onClick={scheduleNext}>
-            <Plus aria-hidden size={18} strokeWidth={2} />
-            <span>Agendar próxima</span>
-          </button>
         </div>
       </header>
 
@@ -365,11 +354,6 @@ export default function App() {
               ) : (
                 <div className="empty">
                   <p>Nenhuma postagem programada neste dia.</p>
-                  {firstDraft ? (
-                    <button type="button" className="btn" onClick={scheduleNext}>
-                      <Plus aria-hidden size={18} strokeWidth={1.75} /> Agendar a próxima da fila
-                    </button>
-                  ) : null}
                 </div>
               )}
             </>
@@ -385,7 +369,7 @@ export default function App() {
                   <div className="seg" role="group" aria-label="Filtrar por formato">
                     {(["tudo", "post", "story"] as const).map((f) => (
                       <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)}>
-                        {f === "tudo" ? "Tudo" : f === "post" ? "Post (publicação)" : "Story (história)"}
+                        {f === "tudo" ? "Tudo" : f === "post" ? "Post" : "Story"}
                       </button>
                     ))}
                   </div>
@@ -398,10 +382,10 @@ export default function App() {
                     </button>
                     {layout === "grade" ? (
                       <>
-                        <button type="button" className="ico" aria-label="Menos colunas" disabled={cols <= 2} onClick={() => setCols((c) => Math.max(2, c - 1))}>
+                        <button type="button" className="ico" aria-label="Menos colunas" disabled={cols <= 1} onClick={() => setCols((c) => Math.max(1, c - 1))}>
                           <Minus aria-hidden size={18} strokeWidth={1.75} />
                         </button>
-                        <button type="button" className="ico" aria-label="Mais colunas" disabled={cols >= 4} onClick={() => setCols((c) => Math.min(4, c + 1))}>
+                        <button type="button" className="ico" aria-label="Mais colunas" disabled={cols >= 6} onClick={() => setCols((c) => Math.min(6, c + 1))}>
                           <Plus aria-hidden size={18} strokeWidth={1.75} />
                         </button>
                       </>
@@ -410,7 +394,7 @@ export default function App() {
                 </div>
               </div>
               <p className="muted small tnum" aria-live="polite">
-                {filaItems.length} {filaItems.length === 1 ? "peça" : "peças"} na ordem da fila
+                {filaItems.length} {filaItems.length === 1 ? "peça" : "peças"}
               </p>
               {filaItems.length === 0 ? (
                 <div className="empty"><p>Nenhum produto encontrado.</p></div>
@@ -425,7 +409,6 @@ export default function App() {
               ) : (
                 <ul className="cards">
                   {filaItems.map((p) => {
-                    const i = order.indexOf(p.id);
                     return (
                       <li key={p.id}>
                         <PostCard
@@ -435,8 +418,6 @@ export default function App() {
                           active={selected?.id === p.id && desktop}
                           onOpen={() => open(p.id)}
                           onCopy={copy}
-                          onUp={i > 0 ? () => move(p.id, -1) : undefined}
-                          onDown={i < order.length - 1 ? () => move(p.id, 1) : undefined}
                         />
                       </li>
                     );
@@ -492,7 +473,7 @@ const cardUrl = (piece: Piece, caption: number, nCaptions: number) =>
   `${window.location.origin}/?card=${piece.id}${nCaptions ? `&legenda=${caption + 1}` : ""}`;
 
 function PostCard({
-  piece, slot, active, onOpen, onCopy, onUp, onDown,
+  piece, slot, active, onOpen, onCopy,
 }: {
   piece: Piece;
   slot: Slot | undefined;
@@ -511,7 +492,7 @@ function PostCard({
   return (
     <article className={`card${active ? " active" : ""}`}>
       <button type="button" className="card-main" onClick={onOpen} aria-label={`Abrir ${product.name}, ${FORMAT_LABEL[piece.format]}`}>
-        <span className="thumb">
+        <span className={`thumb thumb-${piece.format}`}>
           <DriveImg src={thumb(piece.image, 240)} alt="" loading="lazy" decoding="async" width={96} height={96} />
         </span>
         <span className="card-body">
@@ -541,16 +522,6 @@ function PostCard({
         <button type="button" className="btn btn-sm" onClick={onOpen}>
           <Pencil aria-hidden size={16} strokeWidth={1.75} /> Editar
         </button>
-        {onUp || onDown ? (
-          <span className="reorder">
-            <button type="button" className="btn btn-sm ico" aria-label={`Subir ${product.name} na fila`} disabled={!onUp} onClick={onUp}>
-              <ArrowUp aria-hidden size={16} strokeWidth={1.75} />
-            </button>
-            <button type="button" className="btn btn-sm ico" aria-label={`Descer ${product.name} na fila`} disabled={!onDown} onClick={onDown}>
-              <ArrowDown aria-hidden size={16} strokeWidth={1.75} />
-            </button>
-          </span>
-        ) : null}
       </div>
     </article>
   );
@@ -561,12 +532,12 @@ function GridTile({ piece, slot, active, onOpen }: { piece: Piece; slot: Slot | 
   const status = statusOf(slot);
   return (
     <button type="button" className={`tile${active ? " active" : ""}`} onClick={onOpen} aria-label={`Abrir ${product.name}, ${FORMAT_LABEL[piece.format]}${status === "programado" ? ", Programado" : ""}`}>
-      <span className="tile-img">
+      <span className={`tile-img tile-${piece.format}`}>
         <DriveImg src={thumb(piece.image, 480)} alt="" loading="lazy" decoding="async" />
       </span>
       <span className="tile-name">{product.name}</span>
       <span className="tile-meta">
-        <span className="muted small">{piece.format === "story" ? "Story (história)" : "Post (publicação)"}</span>
+        <span className="muted small">{FORMAT_LABEL[piece.format]}</span>
         <StatusChip status={status} />
       </span>
     </button>
@@ -667,7 +638,7 @@ function MonthCalendar({ day, today, onDay, countOn }: { day: Date; today: Date;
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, slot, suggestedAt, lastCaption, position, total, onCaption, onAt, onToggle, onMove, onCopy, onClose,
+  piece, slot, suggestedAt, lastCaption, onCaption, onAt, onToggle, onCopy, onClose,
 }: {
   piece: Piece;
   slot: Slot | undefined;
@@ -733,7 +704,7 @@ function Editor({
 
       {story ? (
         <section className="block" aria-labelledby="adesivo">
-          <h3 id="adesivo" className="block-title">Adesivo de link do story (história)</h3>
+          <h3 id="adesivo" className="block-title">Adesivo de link do story</h3>
           <div className="field-box">
             <span className="muted small">Link</span>
             <span className="break" id="story-link">{STORY_LINK}</span>
@@ -792,16 +763,8 @@ function Editor({
         </button>
       </section>
 
-      <section className="block" aria-labelledby="fila-t">
-        <h3 id="fila-t" className="block-title">Fila</h3>
+      <section className="block" aria-label="Link do card">
         <div className="btn-row">
-          <span className="muted small tnum">Posição {position + 1} de {total}</span>
-          <button type="button" className="btn btn-sm" disabled={position <= 0} onClick={() => onMove(-1)}>
-            <ArrowUp aria-hidden size={16} strokeWidth={1.75} /> Subir
-          </button>
-          <button type="button" className="btn btn-sm" disabled={position >= total - 1} onClick={() => onMove(1)}>
-            <ArrowDown aria-hidden size={16} strokeWidth={1.75} /> Descer
-          </button>
           <button
             type="button"
             className="btn btn-sm"
@@ -923,7 +886,7 @@ function SoloCard({
       {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
       {story ? (
         <div className="block">
-          <p className="block-title">Adesivo de link do story (história)</p>
+          <p className="block-title">Adesivo de link do story</p>
           <p className="break">{STORY_LINK}</p>
           <p>{STORY_NAME}</p>
         </div>
