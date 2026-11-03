@@ -24,14 +24,19 @@ async function upsert(table: string, body: unknown) {
   if (!res.ok) throw new Error(String(res.status));
 }
 
-type ProgRow = { piece_id: string; scheduled_at: string | null; caption_index: number | null; programmed: boolean | null };
+type ProgRow = { piece_id: string; scheduled_at: string | null; caption_index: number | null; programmed: boolean | null; custom_captions: Record<string, string> | null };
 type FilaRow = { piece_id: string; position: number; released: boolean };
 type UltimaRow = { product_id: string; caption_index: number };
 
 export async function pullProgramacao(): Promise<GradeMap> {
-  const rows = await get<ProgRow[]>("programacao_iron_supply?select=piece_id,scheduled_at,caption_index,programmed");
+  const rows = await get<ProgRow[]>("programacao_iron_supply?select=piece_id,scheduled_at,caption_index,programmed,custom_captions");
   const map: GradeMap = {};
-  for (const r of rows) map[r.piece_id] = { at: r.scheduled_at, caption: r.caption_index ?? 0, programmed: Boolean(r.programmed) };
+  for (const r of rows) map[r.piece_id] = {
+      at: r.scheduled_at,
+      caption: r.caption_index ?? 0,
+      programmed: Boolean(r.programmed),
+      custom: r.custom_captions && typeof r.custom_captions === "object" ? r.custom_captions : null,
+    };
   return map;
 }
 
@@ -57,6 +62,7 @@ export function pushSlot(pieceId: string, slot: Slot) {
     scheduled_at: slot.at,
     caption_index: slot.caption,
     programmed: slot.programmed,
+    custom_captions: slot.custom ?? null,
     updated_at: new Date().toISOString(),
   });
 }

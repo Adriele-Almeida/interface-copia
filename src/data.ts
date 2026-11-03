@@ -3,7 +3,8 @@ import raw from "./catalog.json";
 export type Format = "post" | "story";
 export type Product = { id: string; name: string; captions: string[] };
 export type Piece = { id: string; product: string; format: Format; image: string; w: number; h: number };
-export type Slot = { at: string | null; caption: number; programmed: boolean };
+/** custom: legendas editadas, por número da legenda ("0", "1"...). Coluna custom_captions no Supabase. */
+export type Slot = { at: string | null; caption: number; programmed: boolean; custom?: Record<string, string> | null };
 export type GradeMap = Record<string, Slot>;
 export type Status = "programado" | "sem";
 
@@ -63,24 +64,50 @@ export function captionOf(piece: Piece, slot: Slot | undefined) {
   const index = slot?.caption ?? 0;
   const safe = total ? ((index % total) + total) % total : 0;
   const original = product.captions[safe] ?? "";
-  return { product, index: safe, text: customCaption(piece.id, safe) ?? original, original, total };
+  const edited = slot?.custom?.[String(safe)];
+  return { product, index: safe, text: typeof edited === "string" && edited.trim() ? edited : original, original, total };
 }
 
-/* ---------- legenda editada (só neste aparelho: a tabela não tem campo para texto) ---------- */
-const customKey = (pieceId: string, index: number) => `postagem.legenda.${pieceId}.${index}`;
-export function customCaption(pieceId: string, index: number): string | null {
+/** Novo mapa de legendas editadas; texto vazio ou igual ao original volta ao original. */
+export function withCustom(custom: Slot["custom"], index: number, text: string, original: string) {
+  const next: Record<string, string> = { ...(custom ?? {}) };
+  if (!text.trim() || text === original) delete next[String(index)];
+  else next[String(index)] = text;
+  return Object.keys(next).length ? next : null;
+}
+
+/* ---------- legendas editadas antes da sincronização (ficaram só no aparelho) ---------- */
+const OLD_CUSTOM = /^postagem\.legenda\.(.+)\.(\d+)$/;
+/** Lê e apaga as edições antigas guardadas no aparelho, para migrar uma vez para o Supabase. */
+export function takeLocalCustom(): Record<string, Record<string, string>> {
+  const out: Record<string, Record<string, string>> = {};
   try {
-    return localStorage.getItem(customKey(pieceId, index));
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && OLD_CUSTOM.test(k)) keys.push(k);
+    }
+    for (const k of keys) {
+      const m = OLD_CUSTOM.exec(k);
+      const v = localStorage.getItem(k);
+      if (m && v && v.trim()) (out[m[1]] ??= {})[m[2]] = v;
+    }
+    return out;
   } catch {
-    return null;
+    return out;
   }
 }
-export function saveCustomCaption(pieceId: string, index: number, text: string, original: string) {
+export function clearLocalCustom(ids: string[]) {
   try {
-    if (!text.trim() || text === original) localStorage.removeItem(customKey(pieceId, index));
-    else localStorage.setItem(customKey(pieceId, index), text);
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      const m = k ? OLD_CUSTOM.exec(k) : null;
+      if (k && m && ids.includes(m[1])) keys.push(k);
+    }
+    for (const k of keys) localStorage.removeItem(k);
   } catch {
-    /* sem armazenamento disponível */
+    /* ignora */
   }
 }
 
@@ -106,6 +133,7 @@ export function loadLocal(): GradeMap {
         at: typeof s.at === "string" ? s.at : null,
         caption: typeof s.caption === "number" ? s.caption : 0,
         programmed: Boolean(s.programmed),
+        custom: s.custom && typeof s.custom === "object" ? s.custom : null,
       };
     }
     return map;
