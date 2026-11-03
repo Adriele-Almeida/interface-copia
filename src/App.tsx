@@ -90,7 +90,7 @@ export default function App() {
 
   const [map, setMap] = useState<GradeMap>({});
   const [order, setOrder] = useState<string[]>(() => pieces.map((p) => p.id));
-  const [sync, setSync] = useState<Sync>("carregando");
+  const [, setSync] = useState<Sync>("carregando");
 
   const [tab, setTab] = useState<Tab>(() => {
     const aba = readPref("postagem.aba");
@@ -99,7 +99,7 @@ export default function App() {
   const [day, setDay] = useState<Date>(() => new Date());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [filtro, setFiltro] = useState<Filtro>("programados");
+  const [filtro, setFiltro] = useState<Filtro>("tudo");
   const [busca, setBusca] = useState("");
   const [buscaOpen, setBuscaOpen] = useState(false);
   const [layout, setLayout] = useState<"lista" | "grade">(() => (readPref("postagem.layout") === "grade" ? "grade" : "lista"));
@@ -334,8 +334,6 @@ export default function App() {
         piece={solo}
         slot={map[solo.id]}
         legendaParam={new URLSearchParams(window.location.search).get("legenda")}
-        ready={sync !== "carregando"}
-        onCustom={(index, text, original) => update(solo.id, { custom: withCustom(map[solo.id]?.custom, index, text, original) })}
         onCopy={copy}
         toast={toast}
       />
@@ -1031,6 +1029,10 @@ function CaptionBlock({
             {isMarked ? <Check aria-hidden size={18} strokeWidth={2.5} /> : <Circle aria-hidden size={18} strokeWidth={1.75} />}
             {isMarked ? "Selecionada" : "Selecionar"}
           </button>
+        ) : isMarked ? (
+          <span className="cap-marked">
+            <Check aria-hidden size={18} strokeWidth={2.5} /> Selecionada
+          </span>
         ) : null}
       </div>
       {editing && onSave ? (
@@ -1114,13 +1116,11 @@ function Sheet({ onClose, children }: { onClose: () => void; children: React.Rea
 }
 
 function SoloCard({
-  piece, slot, legendaParam, ready, onCustom, onCopy, toast,
+  piece, slot, legendaParam, onCopy, toast,
 }: {
   piece: Piece;
   slot: Slot | undefined;
   legendaParam: string | null;
-  ready: boolean;
-  onCustom: (index: number, text: string, original: string) => void;
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   toast: { text: string; error?: boolean } | null;
 }) {
@@ -1177,7 +1177,6 @@ function SoloCard({
             selected={selected}
             onHold={keeper.hold}
             onView={setView}
-            onSave={ready ? (t) => onCustom(shown.index, t, shown.original) : undefined}
             onCopy={() => onCopy(shown.text, "Legenda copiada", "caption-text")}
           />
         </div>
