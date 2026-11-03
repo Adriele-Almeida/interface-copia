@@ -92,17 +92,14 @@ export default function App() {
   const [order, setOrder] = useState<string[]>(() => pieces.map((p) => p.id));
   const [, setSync] = useState<Sync>("carregando");
 
-  const [tab, setTab] = useState<Tab>(() => {
-    const aba = readPref("postagem.aba");
-    return aba === "programados" || aba === "pecas" || aba === "fila" ? "programados" : "agenda";
-  });
+  const [tab, setTab] = useState<Tab>("programados");
   const [day, setDay] = useState<Date>(() => new Date());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [filtro, setFiltro] = useState<Filtro>("tudo");
   const [busca, setBusca] = useState("");
   const [buscaOpen, setBuscaOpen] = useState(false);
-  const [layout, setLayout] = useState<"lista" | "grade">(() => (readPref("postagem.layout") === "grade" ? "grade" : "lista"));
+  const [layout, setLayout] = useState<"lista" | "grade">("lista");
   const [vista, setVista] = useState<Vista>("mes");
   const [listaDia, setListaDia] = useState<boolean>(() => readPref("postagem.listaDia") === "1");
   const [cols, setCols] = useState<number>(() => Number(readPref("postagem.colunas")) || 3);
@@ -110,8 +107,6 @@ export default function App() {
   const toastTimer = useRef<number | undefined>(undefined);
   const pending = useRef(0);
 
-  useEffect(() => writePref("postagem.aba", tab), [tab]);
-  useEffect(() => writePref("postagem.layout", layout), [layout]);
   useEffect(() => writePref("postagem.colunas", String(cols)), [cols]);
   useEffect(() => writePref("postagem.listaDia", listaDia ? "1" : "0"), [listaDia]);
 
