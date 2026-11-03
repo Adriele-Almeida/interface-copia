@@ -405,7 +405,7 @@ export default function App() {
         <div className="topbar-in">
           <span className="topbar-title">Postagem</span>
           <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
-          <span aria-hidden />
+          <span className="topbar-spacer" aria-hidden />
         </div>
       </header>
 
@@ -1019,7 +1019,7 @@ function CaptionBlock({
         {onMark ? (
           <button
             type="button"
-            className={`btn ico cap-mark${isMarked ? " on" : ""}`}
+            className={`btn btn-sm cap-mark${isMarked ? " on" : ""}`}
             aria-pressed={isMarked}
             aria-label={isMarked ? "Desmarcar legenda" : "Marcar legenda"}
             onPointerDown={() => onHold()}
@@ -1028,12 +1028,9 @@ function CaptionBlock({
               onMark();
             }}
           >
-            {isMarked ? <Check aria-hidden size={20} strokeWidth={2.5} /> : <Circle aria-hidden size={20} strokeWidth={1.75} />}
+            {isMarked ? <Check aria-hidden size={18} strokeWidth={2.5} /> : <Circle aria-hidden size={18} strokeWidth={1.75} />}
+            {isMarked ? "Selecionada" : "Selecionar"}
           </button>
-        ) : isMarked ? (
-          <span className="cap-mark on" role="img" aria-label="Legenda marcada">
-            <Check aria-hidden size={20} strokeWidth={2.5} />
-          </span>
         ) : null}
       </div>
       {editing && onSave ? (
@@ -1057,8 +1054,8 @@ function CaptionBlock({
         <p className="caption" id="caption-text">{text}</p>
       )}
       <div className="cap-icons">
-        <button type="button" className="btn ico" aria-label="Copiar legenda" onClick={onCopy}>
-          <Copy aria-hidden size={18} strokeWidth={1.75} />
+        <button type="button" className="btn" onClick={onCopy}>
+          <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
         </button>
         {onSave && !editing ? (
           <button
