@@ -68,6 +68,20 @@ export function captionOf(piece: Piece, slot: Slot | undefined) {
   return { product, index: safe, text: typeof edited === "string" && edited.trim() ? edited : original, original, total };
 }
 
+/** Legenda marcada pela usuária (guardada em custom_captions na chave "selecionada"); null = nenhuma. */
+const MARK = "selecionada";
+export function markedOf(slot: Slot | undefined): number | null {
+  const v = slot?.custom?.[MARK];
+  const n = v == null ? NaN : Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : null;
+}
+export function withMark(custom: Slot["custom"], index: number | null) {
+  const next: Record<string, string> = { ...(custom ?? {}) };
+  if (index == null) delete next[MARK];
+  else next[MARK] = String(index);
+  return Object.keys(next).length ? next : null;
+}
+
 /** Novo mapa de legendas editadas; texto vazio ou igual ao original volta ao original. */
 export function withCustom(custom: Slot["custom"], index: number, text: string, original: string) {
   const next: Record<string, string> = { ...(custom ?? {}) };

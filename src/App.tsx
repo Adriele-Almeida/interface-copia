@@ -4,18 +4,18 @@ import {
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink,
-  Images, LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, X,
+  CalendarDays, Check, ChevronLeft, Circle, ChevronRight, Copy, Download, ExternalLink,
+  LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, X,
 } from "lucide-react";
 import {
-  STORY_LINK, STORY_NAME, captionOf, clearLocalCustom, takeLocalCustom, withCustom, dayKey, driveDownload, driveView, loadLocal, normalizeCaption, parseAt,
+  STORY_LINK, STORY_NAME, captionOf, clearLocalCustom, markedOf, withMark, takeLocalCustom, withCustom, dayKey, driveDownload, driveView, loadLocal, normalizeCaption, parseAt,
   pieceById, pieces, productOf, readPref, saveLocal, stamp, statusOf, thumb, writePref,
   type GradeMap, type Piece, type Slot, type Status,
 } from "./data";
-import { pullFila, pullProgramacao, pushSlot, pushUltima } from "./remote";
+import { pullFila, pullProgramacao, pushSlot, pushUltima, subscribeProgramacao } from "./remote";
 
 type Sync = "carregando" | "salvo" | "salvando" | "offline";
-type Tab = "agenda" | "pecas";
+type Tab = "agenda" | "programados";
 type Filtro = "tudo" | "post" | "story" | "programados";
 type Vista = "mes" | "semana" | "dia";
 
@@ -69,6 +69,17 @@ function useNow() {
   return now;
 }
 
+/** Normaliza uma peça vinda do aparelho ou do Supabase. */
+function toSlot(piece: Piece, s: Slot | undefined): Slot {
+  const programmed = Boolean(s?.programmed);
+  return {
+    at: programmed && s?.at ? s.at : null,
+    caption: normalizeCaption(piece, s?.caption),
+    programmed,
+    custom: s?.custom ?? null,
+  };
+}
+
 /* ====================================================================== */
 
 export default function App() {
@@ -83,12 +94,12 @@ export default function App() {
 
   const [tab, setTab] = useState<Tab>(() => {
     const aba = readPref("postagem.aba");
-    return aba === "pecas" || aba === "fila" ? "pecas" : "agenda";
+    return aba === "programados" || aba === "pecas" || aba === "fila" ? "programados" : "agenda";
   });
   const [day, setDay] = useState<Date>(() => new Date());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [filtro, setFiltro] = useState<Filtro>("tudo");
+  const [filtro, setFiltro] = useState<Filtro>("programados");
   const [busca, setBusca] = useState("");
   const [buscaOpen, setBuscaOpen] = useState(false);
   const [layout, setLayout] = useState<"lista" | "grade">(() => (readPref("postagem.layout") === "grade" ? "grade" : "lista"));
@@ -125,16 +136,7 @@ export default function App() {
       if (cancel) return;
       const merged: GradeMap = { ...local, ...remote };
       const next: GradeMap = {};
-      for (const piece of pieces) {
-        const s = merged[piece.id];
-        const programmed = Boolean(s?.programmed);
-        next[piece.id] = {
-          at: programmed && s?.at ? s.at : null,
-          caption: normalizeCaption(piece, s?.caption),
-          programmed,
-          custom: s?.custom ?? null,
-        };
-      }
+      for (const piece of pieces) next[piece.id] = toSlot(piece, merged[piece.id]);
       // Migra uma vez as legendas editadas que ficaram só neste aparelho (versão anterior).
       const old = online ? takeLocalCustom() : {};
       const moved = Object.keys(old).filter((id) => next[id]);
@@ -176,6 +178,23 @@ export default function App() {
     );
   }, []);
 
+  /* ---- gravação com nova tentativa e atualização vinda de outros aparelhos ---- */
+  const mapRef = useRef(map);
+  mapRef.current = map;
+  const failed = useRef(new Set<string>());
+  const wroteAt = useRef(new Map<string, number>());
+  const push = useCallback(
+    (id: string, slot: Slot) => {
+      wroteAt.current.set(id, Date.now());
+      const p = pushSlot(id, slot);
+      p.then(
+        () => failed.current.delete(id),
+        () => failed.current.add(id),
+      );
+      track(p);
+    },
+    [track],
+  );
   const update = useCallback(
     (id: string, patch: Partial<Slot>) => {
       const prev = map[id] ?? { at: null, caption: 0, programmed: false };
@@ -183,17 +202,65 @@ export default function App() {
       const next = { ...map, [id]: slot };
       setMap(next);
       saveLocal(next);
-      track(pushSlot(id, slot));
+      push(id, slot);
     },
-    [map, track],
+    [map, push],
   );
+  /** Aplica dados do Supabase sem mexer na rolagem; ignora peças com gravação pendente ou recente. */
+  const applyRemote = useCallback((remote: GradeMap) => {
+    setMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const [id, raw] of Object.entries(remote)) {
+        const piece = pieceById(id);
+        if (!piece || failed.current.has(id) || Date.now() - (wroteAt.current.get(id) ?? 0) < 4000) continue;
+        const slot = toSlot(piece, raw);
+        if (JSON.stringify(slot) !== JSON.stringify(prev[id])) {
+          next[id] = slot;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      saveLocal(next);
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    const flush = () => {
+      for (const id of Array.from(failed.current)) {
+        const slot = mapRef.current[id];
+        if (slot) push(id, slot);
+      }
+    };
+    const refetch = () => {
+      if (document.visibilityState !== "visible") return;
+      flush();
+      pullProgramacao().then(applyRemote, () => undefined);
+    };
+    const stop = subscribeProgramacao((id, slot) => applyRemote({ [id]: slot }));
+    window.addEventListener("online", flush);
+    window.addEventListener("focus", refetch);
+    document.addEventListener("visibilitychange", refetch);
+    return () => {
+      stop();
+      window.removeEventListener("online", flush);
+      window.removeEventListener("focus", refetch);
+      document.removeEventListener("visibilitychange", refetch);
+    };
+  }, [applyRemote, push]);
 
-  const chooseCaption = useCallback(
-    (piece: Piece, caption: number) => {
-      update(piece.id, { caption });
+  /** Marca (ou desmarca, com null) a legenda escolhida da peça. */
+  const markCaption = useCallback(
+    (piece: Piece, caption: number | null) => {
+      const custom = withMark(map[piece.id]?.custom, caption);
+      if (caption == null) {
+        update(piece.id, { custom });
+        return;
+      }
+      update(piece.id, { custom, caption });
       track(pushUltima(piece.product, caption));
     },
-    [track, update],
+    [map, track, update],
   );
 
   const copy = useCallback(
@@ -287,7 +354,7 @@ export default function App() {
       slot={map[selected.id]}
       now={now}
       suggestedAt={suggestedAt}
-      onCaption={(c) => chooseCaption(selected, c)}
+      onMark={(c) => markCaption(selected, c)}
       onAt={(at) => {
         const programmed = Boolean(map[selected.id]?.programmed);
         update(selected.id, { at });
@@ -338,7 +405,7 @@ export default function App() {
         <div className="topbar-in">
           <span className="topbar-title">Postagem</span>
           <img src="/marca.png" alt="Iron Supply" className="brand" width={113} height={40} />
-          <SyncBadge sync={sync} />
+          <span aria-hidden />
         </div>
       </header>
 
@@ -348,8 +415,11 @@ export default function App() {
             <button role="tab" type="button" aria-selected={tab === "agenda"} className={tab === "agenda" ? "on" : ""} onClick={() => setTab("agenda")}>
               <CalendarDays aria-hidden size={18} strokeWidth={1.75} /> Agenda
             </button>
-            <button role="tab" type="button" aria-selected={tab === "pecas"} className={tab === "pecas" ? "on" : ""} onClick={() => setTab("pecas")}>
-              <Images aria-hidden size={18} strokeWidth={1.75} /> Peças
+            <button role="tab" type="button" aria-selected={tab === "programados"} className={`tab-prog${tab === "programados" ? " on" : ""}`} onClick={() => {
+                setTab("programados");
+                setFiltro("programados");
+              }}>
+              <Check aria-hidden size={18} strokeWidth={2.25} /> Programados <span className="pill tnum" aria-label={`${nProgramados} programados`}>{nProgramados}</span>
             </button>
           </div>
 
@@ -421,14 +491,7 @@ export default function App() {
                         {f === "tudo" ? "Tudo" : f === "post" ? "Post" : "Story"}
                       </button>
                     ))}
-                    <button
-                      type="button"
-                      aria-pressed={filtro === "programados"}
-                      aria-label={`Programados, ${nProgramados}`}
-                      onClick={() => setFiltro("programados")}
-                    >
-                      Programados <span className="pill tnum" aria-hidden>{nProgramados}</span>
-                    </button>
+
                   </div>
                   <div className="seg" role="group" aria-label="Modo de exibição">
                     <button type="button" className="ico" aria-pressed={layout === "lista"} aria-label="Lista" onClick={() => setLayout("lista")}>
@@ -458,7 +521,7 @@ export default function App() {
                 <ul className="grid" style={{ ["--cols" as string]: cols }}>
                   {pecasItems.map((p) => (
                     <li key={p.id}>
-                      <GridTile piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} />
+                      <GridTile piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} onCopy={copy} />
                     </li>
                   ))}
                 </ul>
@@ -498,18 +561,6 @@ export default function App() {
 
 /* ====================================================================== */
 
-function SyncBadge({ sync }: { sync: Sync }) {
-  const label =
-    sync === "carregando" ? "Carregando" : sync === "salvando" ? "Salvando" : sync === "salvo" ? "Salvo" : "Falhou: salvo só neste aparelho";
-  const tone = sync === "salvo" ? "ok" : sync === "offline" ? "erro" : "sync";
-  return (
-    <span className={`sync sync-${tone}`} role="status" title={label} aria-label={`Status: ${label}`}>
-      <span className="sync-text" aria-hidden>Status</span>
-      <span className="dot" aria-hidden />
-    </span>
-  );
-}
-
 function StatusChip({ status }: { status: Status }) {
   return status === "programado" ? <span className="chip chip-programado">Programado</span> : null;
 }
@@ -543,7 +594,7 @@ function PostCard({
   onOpen: () => void;
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
 }) {
-  const { product, index, total } = captionOf(piece, slot);
+  const { product, total } = captionOf(piece, slot);
   const status = statusOf(slot);
   const when = slot?.programmed && slot.at ? format(parseAt(slot.at), "dd/MM · HH:mm") : "Sem data";
   const [fallback, setFallback] = useState<string | null>(null);
@@ -566,19 +617,19 @@ function PostCard({
         </span>
       </button>
       <div className="card-actions">
-        <button type="button" className="btn btn-sm" onClick={onOpen}>
-          <Pencil aria-hidden size={16} strokeWidth={1.75} /> Editar
-        </button>
         <button
           type="button"
           className="btn btn-sm"
           onClick={async () => {
-            const url = cardUrl(piece, index, total);
+            const url = cardUrl(piece, markedOf(slot) ?? 0, total);
             const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
             setFallback(ok ? null : url);
           }}
         >
           <Link2 aria-hidden size={16} strokeWidth={1.75} /> Copiar link do card
+        </button>
+        <button type="button" className="btn btn-sm" onClick={onOpen}>
+          <Pencil aria-hidden size={16} strokeWidth={1.75} /> Editar
         </button>
         {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
       </div>
@@ -586,25 +637,55 @@ function PostCard({
   );
 }
 
-function GridTile({ piece, slot, active, onOpen }: { piece: Piece; slot: Slot | undefined; now: Date; active?: boolean; onOpen: () => void }) {
+function GridTile({
+  piece, slot, active, onOpen, onCopy,
+}: {
+  piece: Piece;
+  slot: Slot | undefined;
+  now: Date;
+  active?: boolean;
+  onOpen: () => void;
+  onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
+}) {
   const product = productOf(piece);
   const status = statusOf(slot);
+  const [fallback, setFallback] = useState<string | null>(null);
   return (
-    <button type="button" className={`tile${active ? " active" : ""}`} onClick={onOpen} aria-label={`Abrir ${product.name}, ${FORMAT_LABEL[piece.format]}${status === "programado" ? ", Programado" : ""}`}>
-      <span className={`tile-img tile-${piece.format}`}>
-        <DriveImg src={thumb(piece.image, 480)} alt="" loading="lazy" decoding="async" />
-      </span>
-      <span className="tile-name">{product.name}</span>
-      <span className="tile-meta">
-        <FormatChip piece={piece} />
-        {status === "programado" ? (
-          <span className="chip chip-programado tile-chip" title="Programado">
-            <Check aria-hidden size={12} strokeWidth={2.5} />
-            <span className="tile-chip-text">Programado</span>
-          </span>
-        ) : null}
-      </span>
-    </button>
+    <div className={`tile${active ? " active" : ""}`}>
+      <button type="button" className="tile-main" onClick={onOpen} aria-label={`Abrir ${product.name}, ${FORMAT_LABEL[piece.format]}${status === "programado" ? ", Programado" : ""}`}>
+        <span className={`tile-img tile-${piece.format}`}>
+          <DriveImg src={thumb(piece.image, 480)} alt="" loading="lazy" decoding="async" />
+        </span>
+        <span className="tile-name">{product.name}</span>
+        <span className="tile-meta">
+          <FormatChip piece={piece} />
+          {status === "programado" ? (
+            <span className="chip chip-programado tile-chip" title="Programado">
+              <Check aria-hidden size={12} strokeWidth={2.5} />
+              <span className="tile-chip-text">Programado</span>
+            </span>
+          ) : null}
+        </span>
+      </button>
+      <div className="tile-actions">
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label="Copiar link do card"
+          onClick={async () => {
+            const url = cardUrl(piece, markedOf(slot) ?? 0, productOf(piece).captions.length);
+            const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
+            setFallback(ok ? null : url);
+          }}
+        >
+          <Link2 aria-hidden size={16} strokeWidth={1.75} /> <span className="tile-act-text">Copiar link do card</span>
+        </button>
+        <button type="button" className="btn btn-sm" aria-label="Editar" onClick={onOpen}>
+          <Pencil aria-hidden size={16} strokeWidth={1.75} /> <span className="tile-act-text">Editar</span>
+        </button>
+      </div>
+      {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
+    </div>
   );
 }
 
@@ -735,26 +816,26 @@ function MonthCalendar({ day, today, onDay, countOn }: { day: Date; today: Date;
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, slot, suggestedAt, onCaption, onCustom, onAt, onToggle, onCopy, onClose,
+  piece, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose,
 }: {
   piece: Piece;
   slot: Slot | undefined;
   now: Date;
   suggestedAt: string;
-  onCaption: (c: number) => void;
+  onMark: (c: number | null) => void;
   onCustom: (index: number, text: string, original: string) => void;
   onAt: (at: string) => void;
   onToggle: (at: string) => void;
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   onClose?: () => void;
 }) {
-  // Legenda selecionada = caption_index salvo. As setas só navegam (view); "Selecionar legenda" grava.
-  const chosen = captionOf(piece, slot);
-  const [view, setView] = useState(chosen.index);
+  // Abre sempre na Legenda 1; a marcada é só a que a usuária marcar (pode desmarcar).
+  const marked = markedOf(slot);
+  const [view, setView] = useState(0);
   const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view });
-  const { product } = chosen;
+  const { product } = shown;
   const keeper = useScrollKeeper<HTMLDivElement>();
-  useLayoutEffect(() => keeper.restore(), [view, keeper]);
+  useLayoutEffect(() => keeper.restore(), [view, marked, keeper]);
   const [fallback, setFallback] = useState<string | null>(null);
   const status = statusOf(slot);
   const programmed = status === "programado";
@@ -823,10 +904,10 @@ function Editor({
             index={shown.index}
             total={shown.total}
             text={shown.text}
-            selected={chosen.index}
+            selected={marked}
             onHold={keeper.hold}
             onView={setView}
-            onSelect={() => onCaption(view)}
+            onMark={() => onMark(marked === shown.index ? null : shown.index)}
             onSave={(t) => onCustom(shown.index, t, shown.original)}
             onCopy={() => onCopy(shown.text, "Legenda copiada", "caption-text")}
           />
@@ -852,7 +933,7 @@ function Editor({
             type="button"
             className="btn"
             onClick={async () => {
-              const url = cardUrl(piece, chosen.index, chosen.total);
+              const url = cardUrl(piece, marked ?? shown.index, shown.total);
               const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
               setFallback(ok ? null : url);
             }}
@@ -899,17 +980,17 @@ function useScrollKeeper<T extends HTMLElement>() {
   return useMemo(() => ({ root, hold, restore }), [hold, restore]);
 }
 
-/** Setas com "Legenda N", ícones de copiar e editar, texto e "Selecionar legenda". */
+/** Linha: setas, "Legenda N" e marcar; abaixo o texto e os ícones de copiar e editar. */
 function CaptionBlock({
-  index, total, text, selected, onHold, onView, onSelect, onSave, onCopy,
+  index, total, text, selected, onHold, onView, onMark, onSave, onCopy,
 }: {
   index: number;
   total: number;
   text: string;
-  selected: number;
+  selected: number | null;
   onHold: (soft?: boolean) => void;
   onView: (c: number) => void;
-  onSelect?: () => void;
+  onMark?: () => void;
   onSave?: (text: string) => void;
   onCopy: () => void;
 }) {
@@ -920,41 +1001,40 @@ function CaptionBlock({
     setEditing(false);
     onView(c);
   };
+  const isMarked = index === selected;
   return (
     <>
       <div className="cap-bar">
-        <div className="cap-picker">
-          {total > 1 ? (
-            <button type="button" className="btn ico" aria-label="Legenda anterior" onPointerDown={() => onHold()} onClick={() => go((index - 1 + total) % total)}>
-              <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
-            </button>
-          ) : null}
-          <span className="cap-label tnum" aria-live="polite">Legenda {index + 1}</span>
-          {total > 1 ? (
-            <button type="button" className="btn ico" aria-label="Próxima legenda" onPointerDown={() => onHold()} onClick={() => go((index + 1) % total)}>
-              <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
-            </button>
-          ) : null}
-        </div>
-        <div className="cap-icons">
-          <button type="button" className="btn ico" aria-label="Copiar legenda" onClick={onCopy}>
-            <Copy aria-hidden size={18} strokeWidth={1.75} />
+        {total > 1 ? (
+          <button type="button" className="btn ico" aria-label="Legenda anterior" onPointerDown={() => onHold()} onClick={() => go((index - 1 + total) % total)}>
+            <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
           </button>
-          {onSave ? (
-            <button
-              type="button"
-              className="btn ico"
-              aria-label="Editar legenda"
-              aria-pressed={editing}
-              onClick={() => {
-                setDraft(text);
-                setEditing(true);
-              }}
-            >
-              <Pencil aria-hidden size={18} strokeWidth={1.75} />
-            </button>
-          ) : null}
-        </div>
+        ) : null}
+        <span className="cap-label tnum" aria-live="polite">Legenda {index + 1}</span>
+        {total > 1 ? (
+          <button type="button" className="btn ico" aria-label="Próxima legenda" onPointerDown={() => onHold()} onClick={() => go((index + 1) % total)}>
+            <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
+          </button>
+        ) : null}
+        {onMark ? (
+          <button
+            type="button"
+            className={`btn ico cap-mark${isMarked ? " on" : ""}`}
+            aria-pressed={isMarked}
+            aria-label={isMarked ? "Desmarcar legenda" : "Marcar legenda"}
+            onPointerDown={() => onHold()}
+            onClick={() => {
+              onHold(true);
+              onMark();
+            }}
+          >
+            {isMarked ? <Check aria-hidden size={20} strokeWidth={2.5} /> : <Circle aria-hidden size={20} strokeWidth={1.75} />}
+          </button>
+        ) : isMarked ? (
+          <span className="cap-mark on" role="img" aria-label="Legenda marcada">
+            <Check aria-hidden size={20} strokeWidth={2.5} />
+          </span>
+        ) : null}
       </div>
       {editing && onSave ? (
         <div className="caption-edit">
@@ -976,15 +1056,24 @@ function CaptionBlock({
       ) : (
         <p className="caption" id="caption-text">{text}</p>
       )}
-      {index === selected ? (
-        <p className="cap-selected">
-          <Check aria-hidden size={18} strokeWidth={2.5} /> Selecionada
-        </p>
-      ) : onSelect ? (
-        <button type="button" className="btn btn-select" onClick={onSelect}>
-          <Check aria-hidden size={18} strokeWidth={1.75} /> Selecionar legenda
+      <div className="cap-icons">
+        <button type="button" className="btn ico" aria-label="Copiar legenda" onClick={onCopy}>
+          <Copy aria-hidden size={18} strokeWidth={1.75} />
         </button>
-      ) : null}
+        {onSave && !editing ? (
+          <button
+            type="button"
+            className="btn ico"
+            aria-label="Editar legenda"
+            onClick={() => {
+              setDraft(text);
+              setEditing(true);
+            }}
+          >
+            <Pencil aria-hidden size={18} strokeWidth={1.75} />
+          </button>
+        ) : null}
+      </div>
     </>
   );
 }
@@ -1042,20 +1131,13 @@ function SoloCard({
   const param = Number(legendaParam);
   const valid = Number.isInteger(param) && param >= 1 && param <= nAll;
   // Legenda selecionada: a do link (&legenda=) ou, sem ela, a salva da peça. As setas só navegam.
-  const selected = valid ? param - 1 : captionOf(piece, slot).index;
+  const selected = valid ? param - 1 : markedOf(slot) ?? 0;
   const [view, setView] = useState<number | null>(null);
   const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view ?? selected });
   const { product } = shown;
   const keeper = useScrollKeeper<HTMLElement>();
   useLayoutEffect(() => keeper.restore(), [view, keeper]);
-  const [fallback, setFallback] = useState<string | null>(null);
   const story = piece.format === "story";
-  const url = cardUrl(piece, selected, shown.total);
-
-  const copyLink = async () => {
-    const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
-    setFallback(ok ? null : url);
-  };
 
   return (
     <main className="solo" ref={keeper.root}>
@@ -1064,7 +1146,7 @@ function SoloCard({
         <DriveImg src={thumb(piece.image, 960)} alt={`${product.name}, ${FORMAT_LABEL[piece.format]}`} />
       </div>
       <h1 className="editor-title">{product.name}</h1>
-      <p className="editor-sub"><FormatChip piece={piece} /></p>
+      <p className="editor-sub solo-tag"><FormatChip piece={piece} /></p>
       <div className="btn-row">
         <a className="btn" href={driveDownload(piece.image)}>
           <Download aria-hidden size={18} strokeWidth={1.75} /> Baixar imagem
@@ -1079,11 +1161,10 @@ function SoloCard({
             </button>
           </>
         ) : null}
-        <button type="button" className="btn" onClick={copyLink}>
-          <Link2 aria-hidden size={18} strokeWidth={1.75} /> Copiar link do card
-        </button>
+        <a className="btn" href={driveView(piece.image)} target="_blank" rel="noopener noreferrer">
+          <ExternalLink aria-hidden size={18} strokeWidth={1.75} /> Abrir no Drive
+        </a>
       </div>
-      {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
       {story ? (
         <div className="block">
           <p className="block-title">Adesivo de link do story</p>

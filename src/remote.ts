@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { pieces, type GradeMap, type Slot } from "./data";
 
 /* Mesmo projeto e mesma chave publicável usados pelo app iron-supply-programacao. */
@@ -28,16 +29,33 @@ type ProgRow = { piece_id: string; scheduled_at: string | null; caption_index: n
 type FilaRow = { piece_id: string; position: number; released: boolean };
 type UltimaRow = { product_id: string; caption_index: number };
 
+const rowToSlot = (r: ProgRow): Slot => ({
+  at: r.scheduled_at,
+  caption: r.caption_index ?? 0,
+  programmed: Boolean(r.programmed),
+  custom: r.custom_captions && typeof r.custom_captions === "object" ? r.custom_captions : null,
+});
+
 export async function pullProgramacao(): Promise<GradeMap> {
   const rows = await get<ProgRow[]>("programacao_iron_supply?select=piece_id,scheduled_at,caption_index,programmed,custom_captions");
   const map: GradeMap = {};
-  for (const r of rows) map[r.piece_id] = {
-      at: r.scheduled_at,
-      caption: r.caption_index ?? 0,
-      programmed: Boolean(r.programmed),
-      custom: r.custom_captions && typeof r.custom_captions === "object" ? r.custom_captions : null,
-    };
+  for (const r of rows) map[r.piece_id] = rowToSlot(r);
   return map;
+}
+
+/** Recebe em tempo real as mudanças feitas em outros aparelhos. Devolve a função para parar. */
+export function subscribeProgramacao(onRow: (pieceId: string, slot: Slot) => void) {
+  const client = createClient(URL.replace("/rest/v1", ""), KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const channel = client
+    .channel("programacao_iron_supply")
+    .on("postgres_changes", { event: "*", schema: "public", table: "programacao_iron_supply" }, (payload) => {
+      const row = payload.new as Partial<ProgRow> | null;
+      if (row && typeof row.piece_id === "string") onRow(row.piece_id, rowToSlot(row as ProgRow));
+    })
+    .subscribe();
+  return () => {
+    void client.removeChannel(channel);
+  };
 }
 
 export async function pullFila() {
