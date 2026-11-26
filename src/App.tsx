@@ -338,7 +338,15 @@ export default function App() {
     return solo ? (
       <SoloCard
         piece={solo}
-        slot={map[solo.id]}
+        slot={(() => {
+          const original = map[solo.id];
+          const requested = new URLSearchParams(window.location.search).get("data");
+          // Card personalizado: data escolhida na aprovação, isolada da programação original.
+          if (solo.format !== "post" || !requested || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(requested)) return original;
+          const date = parseAt(requested);
+          if (Number.isNaN(date.getTime()) || stamp(date) !== requested) return original;
+          return { ...original, at: requested, programmed: true, caption: original?.caption ?? 0 };
+        })()}
         legendaParam={new URLSearchParams(window.location.search).get("legenda")}
         onCopy={copy}
         toast={toast}
