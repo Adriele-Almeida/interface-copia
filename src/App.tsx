@@ -22,18 +22,37 @@ type Vista = "mes" | "semana" | "dia";
 const FORMAT_LABEL = { post: "Post", story: "Story" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-const defaultPostCaptions = new Map<string, number>();
-const postCountByProduct = new Map<string, number>();
+const postsByProduct = new Map<string, Piece[]>();
 for (const piece of pieces) {
   if (piece.format !== "post") continue;
-  const count = postCountByProduct.get(piece.product) ?? 0;
-  const total = productOf(piece).captions.length;
-  if (total > 0) defaultPostCaptions.set(piece.id, count % total);
-  postCountByProduct.set(piece.product, count + 1);
+  const group = postsByProduct.get(piece.product);
+  if (group) group.push(piece);
+  else postsByProduct.set(piece.product, [piece]);
 }
 
-const preferredCaption = (piece: Piece, slot: Slot | undefined) =>
-  markedOf(slot) ?? defaultPostCaptions.get(piece.id) ?? 0;
+function distributeCaptions(slots: GradeMap) {
+  const assigned = new Map<string, number>();
+  for (const group of postsByProduct.values()) {
+    const total = productOf(group[0]).captions.length;
+    if (total === 0) continue;
+    const uses = Array<number>(total).fill(0);
+
+    for (const piece of group) {
+      const marked = markedOf(slots[piece.id]);
+      if (marked == null || marked >= total) continue;
+      assigned.set(piece.id, marked);
+      uses[marked] += 1;
+    }
+
+    for (const piece of group) {
+      if (assigned.has(piece.id)) continue;
+      const index = uses.indexOf(Math.min(...uses));
+      assigned.set(piece.id, index);
+      uses[index] += 1;
+    }
+  }
+  return assigned;
+}
 
 /* ---------- cópia com plano B ---------- */
 async function copyText(text: string): Promise<boolean> {
@@ -328,6 +347,8 @@ export default function App() {
     if (group) group.push(piece);
     else groups.set(piece.product, [piece]);
   }
+  const captionsByPiece = useMemo(() => distributeCaptions(map), [map]);
+  const assignedCaption = (piece: Piece) => captionsByPiece.get(piece.id) ?? markedOf(map[piece.id]) ?? 0;
   const nProgramados = useMemo(() => pieces.filter((p) => statusOf(map[p.id]) === "programado").length, [map]);
 
   const selected = selectedId ? pieceById(selectedId) : null;
@@ -358,6 +379,7 @@ export default function App() {
     return solo ? (
       <SoloCard
         piece={solo}
+        captionIndex={assignedCaption(solo)}
         slot={(() => {
           const original = map[solo.id];
           const requested = new URLSearchParams(window.location.search).get("data");
@@ -383,6 +405,7 @@ export default function App() {
     <Editor
       key={selected.id}
       piece={selected}
+      captionIndex={assignedCaption(selected)}
       slot={map[selected.id]}
       now={now}
       suggestedAt={suggestedAt}
@@ -418,7 +441,7 @@ export default function App() {
         <ul className="cards">
           {dayItems.map((p) => (
             <li key={p.id}>
-              <PostCard piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} onCopy={copy} />
+              <PostCard piece={p} captionIndex={assignedCaption(p)} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} onCopy={copy} />
             </li>
           ))}
         </ul>
@@ -552,37 +575,28 @@ export default function App() {
               {pecasItems.length === 0 ? (
                 <div className="empty"><p>Nenhum produto encontrado.</p></div>
               ) : (["post", "story"] as const).map((kind) => {
-                const groups = byFormat[kind];
-                if (groups.size === 0) return null;
+                const items = Array.from(byFormat[kind].values()).flat();
+                if (items.length === 0) return null;
+                const Card = layout === "grade" ? GridTile : PostCard;
 
                 return (
                   <section key={kind} className="col-main" aria-labelledby={`pecas-${kind}`}>
                     <h2 id={`pecas-${kind}`} className="day-title">{kind === "post" ? "Posts" : "Stories"}</h2>
-                    {Array.from(groups, ([productId, group]) => {
-                      const product = productOf(group[0]);
-                      const headingId = `pecas-${kind}-${productId}`;
-                      const Card = layout === "grade" ? GridTile : PostCard;
-
-                      return (
-                        <div key={productId} role="group" aria-labelledby={headingId}>
-                          <h3 id={headingId} className="small muted">{product.name}</h3>
-                          <ul className={layout === "grade" ? "grid" : "cards"} style={layout === "grade" ? { ["--cols" as string]: cols } : undefined}>
-                            {group.map((piece) => (
-                              <li key={piece.id}>
-                                <Card
-                                  piece={piece}
-                                  slot={map[piece.id]}
-                                  now={now}
-                                  active={selected?.id === piece.id && desktop}
-                                  onOpen={() => open(piece.id)}
-                                  onCopy={copy}
-                                />
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      );
-                    })}
+                    <ul className={layout === "grade" ? "grid" : "cards"} style={layout === "grade" ? { ["--cols" as string]: cols } : undefined}>
+                      {items.map((piece) => (
+                        <li key={piece.id}>
+                          <Card
+                            piece={piece}
+                            captionIndex={assignedCaption(piece)}
+                            slot={map[piece.id]}
+                            now={now}
+                            active={selected?.id === piece.id && desktop}
+                            onOpen={() => open(piece.id)}
+                            onCopy={copy}
+                          />
+                        </li>
+                      ))}
+                    </ul>
                   </section>
                 );
               })}
@@ -628,9 +642,10 @@ function FormatChip({ piece }: { piece: Piece }) {
 }
 
 function PostCard({
-  piece, slot, active, onOpen, onCopy,
+  piece, captionIndex, slot, active, onOpen, onCopy,
 }: {
   piece: Piece;
+  captionIndex: number;
   slot: Slot | undefined;
   now: Date;
   active?: boolean;
@@ -664,7 +679,7 @@ function PostCard({
           type="button"
           className="btn btn-sm"
           onClick={async () => {
-            const url = cardUrl(piece, preferredCaption(piece, slot), total);
+            const url = cardUrl(piece, captionIndex, total);
             const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
             setFallback(ok ? null : url);
           }}
@@ -681,9 +696,10 @@ function PostCard({
 }
 
 function GridTile({
-  piece, slot, active, onOpen, onCopy,
+  piece, captionIndex, slot, active, onOpen, onCopy,
 }: {
   piece: Piece;
+  captionIndex: number;
   slot: Slot | undefined;
   now: Date;
   active?: boolean;
@@ -716,7 +732,7 @@ function GridTile({
           className="btn btn-sm"
           aria-label="Copiar link do card"
           onClick={async () => {
-            const url = cardUrl(piece, preferredCaption(piece, slot), productOf(piece).captions.length);
+            const url = cardUrl(piece, captionIndex, productOf(piece).captions.length);
             const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
             setFallback(ok ? null : url);
           }}
@@ -815,9 +831,10 @@ function MobileCalendar({
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose,
+  piece, captionIndex, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose,
 }: {
   piece: Piece;
+  captionIndex: number;
   slot: Slot | undefined;
   now: Date;
   suggestedAt: string;
@@ -830,7 +847,7 @@ function Editor({
 }) {
   const marked = markedOf(slot);
   const [view, setView] = useState<number | null>(null);
-  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view ?? preferredCaption(piece, slot) });
+  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view ?? captionIndex });
   const { product } = shown;
   const keeper = useScrollKeeper<HTMLDivElement>();
   useLayoutEffect(() => keeper.restore(), [view, marked, keeper]);
@@ -1116,9 +1133,10 @@ function Sheet({ onClose, children }: { onClose: () => void; children: React.Rea
 }
 
 function SoloCard({
-  piece, slot, legendaParam, onCopy, toast,
+  piece, captionIndex, slot, legendaParam, onCopy, toast,
 }: {
   piece: Piece;
+  captionIndex: number;
   slot: Slot | undefined;
   legendaParam: string | null;
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
@@ -1127,7 +1145,7 @@ function SoloCard({
   const nAll = productOf(piece).captions.length;
   const param = Number(legendaParam);
   const valid = Number.isInteger(param) && param >= 1 && param <= nAll;
-  const selected = valid ? param - 1 : preferredCaption(piece, slot);
+  const selected = valid ? param - 1 : captionIndex;
   const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: selected });
   const { product } = shown;
   const story = piece.format === "story";
