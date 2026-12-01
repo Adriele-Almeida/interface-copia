@@ -4,7 +4,7 @@ import {
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import {
-  CalendarDays, Check, ChevronLeft, Circle, ChevronRight, Copy, Download, ExternalLink,
+  CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Download, ExternalLink,
   LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, Trash2, X,
 } from "lucide-react";
 import {
