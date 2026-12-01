@@ -165,6 +165,62 @@
         "TINTAS INTENZE\n\nUma paleta para trabalhos que pedem cor e presença.\n\nA linha Intenze Importada reúne pigmentação intensa e variedade de cores para a rotina do tatuador. Do preto às cores vibrantes, oferece opções para compor a paleta conforme cada projeto.\n\n✓ Pigmentação intensa\n✓ Variedade de cores\n✓ Opções para traços e preenchimentos\n✓ Frascos de 29,6 ml\n\n📲 Contato e endereço na bio.\n🚀 Entrega rápida de BH para todo o Brasil.\n\n#IntenzeImportada #TintasIntenze #TintaParaTatuagem #TatuadorProfissional #IronSupply",
         "TINTAS INTENZE\n\nDesenvolvida com padrão internacional de qualidade, a linha Intenze Importada entrega pigmentação intensa, facilidade na aplicação e excelente fixação.\n\n✓ Pigmentação de alta performance e fácil aplicação\n✓ Frasco de 30 ml com excelente rendimento\n✓ Cores vibrantes para traços e preenchimentos marcantes\n✓ Qualidade internacional reconhecida na bancada\n\nR$ 120,00\n\n📲 Contato e endereço na bio.\n🚀 Entrega rápida de BH para todo o Brasil.\n\n#TintaIntenze #IntenzeImportada #IronSupply #TatuadorProfissional #InsumosTattoo #TintasParaTatuagem"
       ]
+    },
+    {
+      "id": "poseidon",
+      "name": "Máquina Pen Poseidon Wireless",
+      "captions": [
+        "Máquina Pen Poseidon Wireless\n\nA Poseidon reúne operação sem fio, display digital e duas baterias para alternar durante a sessão.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Mais liberdade na bancada com a Poseidon Wireless.\n\nAjuste o curso e a voltagem conforme o trabalho e tenha uma segunda bateria à mão.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
+    },
+    {
+      "id": "vaselina-gel",
+      "name": "Vaselina Gel 450 g",
+      "captions": [
+        "Vaselina Gel 450 g para a bancada de tatuagem.\n\nUma opção para facilitar o deslizamento durante o procedimento.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Reposição para o estúdio. A Vaselina Gel vem em pote de 450 g e ajuda a manter a rotina da bancada em dia.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
+    },
+    {
+      "id": "vice-colors",
+      "name": "Tinta Vice Colors",
+      "captions": [
+        "Vice Colors Vicious Black\n\nTinta preta para tatuagem com boa fluidez, indicada para linhas, sombras e preenchimentos.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Reponha o preto da bancada com Vice Colors.\n\nA Vicious Black é uma opção para quem busca aplicação uniforme em diferentes etapas da tatuagem.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
+    },
+    {
+      "id": "tres-cartuchos",
+      "name": "Cartuchos Tiger Eyes, Tiger Strike e Razor",
+      "captions": [
+        "Tiger Eyes, Tiger Strike e Razor em uma seleção da Iron Supply.\n\nCompare as configurações e escolha os cartuchos que fazem sentido para sua rotina.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Três linhas de cartuchos para compor seu estoque.\n\nConheça Tiger Eyes, Tiger Strike e Razor e consulte as numerações disponíveis na Iron Supply.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
+    },
+    {
+      "id": "protetor-clip-cord",
+      "name": "Protetor de Clip Cord",
+      "captions": [
+        "Inclua o protetor de clip cord na sua lista de insumos.\n\nUma barreira descartável para ajudar a proteger o cabo durante a sessão.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Preparando a bancada? Separe o protetor de clip cord junto com os demais insumos de barreira.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
+    },
+    {
+      "id": "papel-spirit",
+      "name": "Papel Hectográfico Spirit",
+      "captions": [
+        "Papel Hectográfico Spirit\n\nUma opção para transferir o desenho e preparar o decalque antes de tatuar.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Do desenho ao decalque. Conheça o papel hectográfico Spirit para a preparação das suas tatuagens.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
+    },
+    {
+      "id": "ez-revo",
+      "name": "Cartuchos EZ Revo",
+      "captions": [
+        "Cartuchos EZ Revo\n\nFluxo contínuo de tinta para quem busca controle e constância durante a sessão.\n\n📲 Consulte a disponibilidade na Iron Supply.",
+        "Conheça os cartuchos EZ Revo.\n\nAs caixas têm 20 unidades. Consulte as configurações disponíveis para sua rotina de traço, sombra ou preenchimento.\n\n📲 Consulte a disponibilidade na Iron Supply."
+      ]
     }
   ],
   "pieces": [
@@ -671,6 +727,87 @@
       "w": 941,
       "h": 1672,
       "bytes": 2237399
+    },
+    {
+      "id": "poseidon-post-drive-1r8dPS5wHgyu17NqbQsccmkvIjaCy4y1r",
+      "product": "poseidon",
+      "format": "post",
+      "image": "https://lh3.googleusercontent.com/d/1r8dPS5wHgyu17NqbQsccmkvIjaCy4y1r",
+      "w": 1080,
+      "h": 1350,
+      "bytes": 2323651
+    },
+    {
+      "id": "vaselina-gel-post-drive-1kRscNw9DfihMeZqUCy9yRNW4GONQ2yW8",
+      "product": "vaselina-gel",
+      "format": "post",
+      "image": "https://lh3.googleusercontent.com/d/1kRscNw9DfihMeZqUCy9yRNW4GONQ2yW8",
+      "w": 1086,
+      "h": 1448,
+      "bytes": 2203725
+    },
+    {
+      "id": "vice-colors-post-drive-1Y_LfxdKI30AamBz4ApW1uLAWQbmHeMQ_",
+      "product": "vice-colors",
+      "format": "post",
+      "image": "https://lh3.googleusercontent.com/d/1Y_LfxdKI30AamBz4ApW1uLAWQbmHeMQ_",
+      "w": 1086,
+      "h": 1448,
+      "bytes": 2367929
+    },
+    {
+      "id": "tres-cartuchos-post-drive-1OqTgUzggeFcM4ML03J1tPJsj2IBeYLbb",
+      "product": "tres-cartuchos",
+      "format": "post",
+      "image": "https://lh3.googleusercontent.com/d/1OqTgUzggeFcM4ML03J1tPJsj2IBeYLbb",
+      "w": 1086,
+      "h": 1448,
+      "bytes": 2765680
+    },
+    {
+      "id": "tres-cartuchos-post-drive-1fMcT3YxEBanbTdMBeG6Io33vF-s7aTRb",
+      "product": "tres-cartuchos",
+      "format": "post",
+      "image": "https://lh3.googleusercontent.com/d/1fMcT3YxEBanbTdMBeG6Io33vF-s7aTRb",
+      "w": 1086,
+      "h": 1448,
+      "bytes": 2220010
+    },
+    {
+      "id": "protetor-clip-cord-story-drive-1BiD0QEV5B28zcVr9tpjqZ4D3xJBZJLIE",
+      "product": "protetor-clip-cord",
+      "format": "story",
+      "image": "https://lh3.googleusercontent.com/d/1BiD0QEV5B28zcVr9tpjqZ4D3xJBZJLIE",
+      "w": 1080,
+      "h": 1920,
+      "bytes": 3179882
+    },
+    {
+      "id": "papel-spirit-story-drive-1WAD11nfwzAIpqtuWy4usyGpm4Uoos2e5",
+      "product": "papel-spirit",
+      "format": "story",
+      "image": "https://lh3.googleusercontent.com/d/1WAD11nfwzAIpqtuWy4usyGpm4Uoos2e5",
+      "w": 1080,
+      "h": 1920,
+      "bytes": 3241720
+    },
+    {
+      "id": "ez-revo-story-drive-17WAreNpKsfXGneIl4J3lyxV8AlYw5lt4",
+      "product": "ez-revo",
+      "format": "story",
+      "image": "https://lh3.googleusercontent.com/d/17WAreNpKsfXGneIl4J3lyxV8AlYw5lt4",
+      "w": 941,
+      "h": 1672,
+      "bytes": 2279188
+    },
+    {
+      "id": "ez-revo-story-drive-1baIQjX9q155mpRyWrkUpHgHUcsGBEZaZ",
+      "product": "ez-revo",
+      "format": "story",
+      "image": "https://lh3.googleusercontent.com/d/1baIQjX9q155mpRyWrkUpHgHUcsGBEZaZ",
+      "w": 941,
+      "h": 1672,
+      "bytes": 2466841
     }
   ]
 }
