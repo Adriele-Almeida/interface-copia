@@ -5,7 +5,7 @@ import {
 import { ptBR } from "date-fns/locale";
 import {
   CalendarDays, Check, ChevronLeft, Circle, ChevronRight, Copy, Download, ExternalLink,
-  LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, X,
+  LayoutGrid, Link2, List, Minus, Pencil, Plus, Search, Trash2, X,
 } from "lucide-react";
 import {
   STORY_LINK, STORY_NAME, captionOf, clearLocalCustom, markedOf, withMark, takeLocalCustom, withCustom, dayKey, driveDownload, driveView, loadLocal, normalizeCaption, parseAt,
@@ -21,6 +21,10 @@ type Vista = "mes" | "semana" | "dia";
 
 const FORMAT_LABEL = { post: "Post", story: "Story" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// O catálogo é estático. A exclusão é sincronizada junto à programação da peça.
+const DELETED = "excluida";
+const isDeleted = (slot: Slot | undefined) => slot?.custom?.[DELETED] === "1";
 
 const postsByProduct = new Map<string, Piece[]>();
 for (const piece of pieces) {
@@ -38,6 +42,7 @@ function distributeCaptions(slots: GradeMap) {
     const uses = Array<number>(total).fill(0);
 
     for (const piece of group) {
+      if (isDeleted(slots[piece.id])) continue;
       const marked = markedOf(slots[piece.id]);
       if (marked == null || marked >= total) continue;
       assigned.set(piece.id, marked);
@@ -45,7 +50,7 @@ function distributeCaptions(slots: GradeMap) {
     }
 
     for (const piece of group) {
-      if (assigned.has(piece.id)) continue;
+      if (assigned.has(piece.id) || isDeleted(slots[piece.id])) continue;
       const index = uses.indexOf(Math.min(...uses));
       assigned.set(piece.id, index);
       uses[index] += 1;
@@ -120,7 +125,7 @@ export default function App() {
   const now = useNow();
   const desktop = useMedia("(min-width: 1024px)");
 
-  const [map, setMap] = useState<GradeMap>({});
+  const [map, setMap] = useState<GradeMap>(loadLocal);
   const [order, setOrder] = useState<string[]>(() => pieces.map((p) => p.id));
   const [, setSync] = useState<Sync>("carregando");
 
@@ -128,6 +133,7 @@ export default function App() {
   const [day, setDay] = useState<Date>(() => new Date());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [filtro, setFiltro] = useState<Filtro>("tudo");
   const [busca, setBusca] = useState("");
   const [buscaOpen, setBuscaOpen] = useState(false);
@@ -210,10 +216,17 @@ export default function App() {
   mapRef.current = map;
   const failed = useRef(new Set<string>());
   const wroteAt = useRef(new Map<string, number>());
+  const activeWrites = useRef(new Map<string, Promise<void>>());
   const push = useCallback(
     (id: string, slot: Slot) => {
       wroteAt.current.set(id, Date.now());
-      const p = pushSlot(id, slot);
+      const pending = activeWrites.current.get(id);
+      const p = pending ? pending.catch(() => undefined).then(() => pushSlot(id, slot)) : pushSlot(id, slot);
+      activeWrites.current.set(id, p);
+      const clear = () => {
+        if (activeWrites.current.get(id) === p) activeWrites.current.delete(id);
+      };
+      p.then(clear, clear);
       p.then(
         () => failed.current.delete(id),
         () => failed.current.add(id),
@@ -276,6 +289,29 @@ export default function App() {
     };
   }, [applyRemote, push]);
 
+  const deletePiece = async (piece: Piece) => {
+    if (deletingId) return;
+    setDeletingId(piece.id);
+    try {
+      await activeWrites.current.get(piece.id)?.catch(() => undefined);
+      const slot = toSlot(piece, mapRef.current[piece.id]);
+      const removed = { ...slot, custom: { ...slot.custom, [DELETED]: "1" } };
+      await pushSlot(piece.id, removed);
+      failed.current.delete(piece.id);
+      wroteAt.current.set(piece.id, Date.now());
+      const next = { ...mapRef.current, [piece.id]: removed };
+      setMap(next);
+      saveLocal(next);
+      setSelectedId((id) => id === piece.id ? null : id);
+      setSheetOpen(false);
+      notify("Peça excluída.");
+    } catch {
+      notify("Não foi possível excluir a peça. Tente novamente.", true);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   /** Marca (ou desmarca, com null) a legenda escolhida da peça. */
   const markCaption = useCallback(
     (piece: Piece, caption: number | null) => {
@@ -313,8 +349,8 @@ export default function App() {
 
   /* ---- derivados ---- */
   const ordered = useMemo(
-    () => order.map((id) => pieceById(id)).filter((p): p is Piece => Boolean(p)),
-    [order],
+    () => order.filter((id) => !isDeleted(map[id])).map((id) => pieceById(id)).filter((p): p is Piece => Boolean(p)),
+    [map, order],
   );
   const programmedOn = useCallback(
     (d: Date) => {
@@ -349,9 +385,9 @@ export default function App() {
   }
   const captionsByPiece = useMemo(() => distributeCaptions(map), [map]);
   const assignedCaption = (piece: Piece) => captionsByPiece.get(piece.id) ?? markedOf(map[piece.id]) ?? 0;
-  const nProgramados = useMemo(() => pieces.filter((p) => statusOf(map[p.id]) === "programado").length, [map]);
+  const nProgramados = useMemo(() => ordered.filter((p) => statusOf(map[p.id]) === "programado").length, [map, ordered]);
 
-  const selected = selectedId ? pieceById(selectedId) : null;
+  const selected = selectedId && !isDeleted(map[selectedId]) ? pieceById(selectedId) : null;
 
   const closeSheet = useCallback(() => setSheetOpen(false), []);
   const closeDetail = useCallback(() => setSelectedId(null), []);
@@ -376,7 +412,7 @@ export default function App() {
   const suggestedAt = `${dayKey(day)}T${stamp(now).slice(11, 16)}`;
 
   if (cardId) {
-    return solo ? (
+    return solo && !isDeleted(map[solo.id]) ? (
       <SoloCard
         piece={solo}
         captionIndex={assignedCaption(solo)}
@@ -431,6 +467,8 @@ export default function App() {
       }}
       onCopy={copy}
       onClose={desktop ? closeDetail : closeSheet}
+      onDelete={() => deletePiece(selected)}
+      deleting={deletingId === selected.id}
     />
   ) : null;
 
@@ -831,7 +869,7 @@ function MobileCalendar({
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, captionIndex, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose,
+  piece, captionIndex, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose, onDelete, deleting,
 }: {
   piece: Piece;
   captionIndex: number;
@@ -844,6 +882,8 @@ function Editor({
   onToggle: (at: string) => void;
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   onClose?: () => void;
+  onDelete: () => Promise<void>;
+  deleting: boolean;
 }) {
   const marked = markedOf(slot);
   const [view, setView] = useState<number | null>(null);
@@ -859,6 +899,7 @@ function Editor({
   const date = value.slice(0, 10);
   const time = value.slice(11, 16);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const hasClose = Boolean(onClose);
   useEffect(() => {
     // Foca o botão Fechar só quando a folha abre, não a cada atualização.
@@ -958,6 +999,29 @@ function Editor({
         </div>
         {fallback ? <LinkFallback url={fallback} onCopy={onCopy} /> : null}
       </section>
+      <div className="btn-row">
+        <button type="button" className="btn" style={{ color: "var(--danger)" }} onClick={() => deleteDialog.current?.showModal()}>
+          <Trash2 aria-hidden size={18} strokeWidth={1.75} /> Excluir
+        </button>
+      </div>
+      <dialog
+        ref={deleteDialog}
+        aria-labelledby="delete-piece-title"
+        aria-describedby="delete-piece-text"
+        onCancel={(event) => { if (deleting) event.preventDefault(); }}
+        style={{ width: "min(420px, calc(100% - 32px))", padding: 0, border: 0, borderRadius: "var(--r)", color: "var(--fg)" }}
+      >
+        <div className="block">
+          <h3 id="delete-piece-title">Excluir esta peça?</h3>
+          <p id="delete-piece-text">{FORMAT_LABEL[piece.format]} de {product.name} será removido do app.</p>
+          <div className="btn-row">
+            <button type="button" className="btn" disabled={deleting} onClick={() => deleteDialog.current?.close()}>Cancelar</button>
+            <button type="button" className="btn" style={{ color: "var(--danger)" }} disabled={deleting} onClick={() => void onDelete()}>
+              {deleting ? "Excluindo..." : "Confirmar exclusão"}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }
@@ -1103,6 +1167,7 @@ function Sheet({ onClose, children }: { onClose: () => void; children: React.Rea
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKey = (e: KeyboardEvent) => {
+      if (ref.current?.querySelector("dialog[open]")) return;
       if (e.key === "Escape") closeRef.current();
       if (e.key === "Tab" && ref.current) {
         const f = ref.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input");
