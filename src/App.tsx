@@ -964,7 +964,6 @@ function Editor({
         <section className="block" aria-label="Legenda">
           <CaptionBlock
             index={Math.max(0, captionChoices.indexOf(shown.index))}
-            number={shown.index + 1}
             total={captionChoices.length}
             text={shown.text}
             selected={captionChoices.indexOf(captionIndex)}
@@ -1066,12 +1065,11 @@ function useScrollKeeper<T extends HTMLElement>() {
   return useMemo(() => ({ root, hold, restore }), [hold, restore]);
 }
 
-/** Linha: setas, "Legenda N" e marcar; abaixo o texto e os ícones de copiar e editar. */
+/** Linha: setas e seleção de alternativas; abaixo o texto e as ações de copiar e editar. */
 function CaptionBlock({
-  index, number, total, text, selected, onHold, onView, onMark, onSave, onCopy,
+  index, total, text, selected, onHold, onView, onMark, onSave, onCopy,
 }: {
   index: number;
-  number: number;
   total: number;
   text: string;
   selected: number | null;
@@ -1097,32 +1095,26 @@ function CaptionBlock({
             <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
           </button>
         ) : null}
-        <span className="cap-label tnum" aria-live="polite">Legenda {number}</span>
+        <span className="cap-label">Legenda</span>
         {total > 1 ? (
           <button type="button" className="btn ico" aria-label="Próxima legenda" onPointerDown={() => onHold()} onClick={() => go((index + 1) % total)}>
             <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
           </button>
         ) : null}
-        {onMark ? (
+        {onMark && !isMarked ? (
           <button
             type="button"
-            className={`btn btn-sm cap-mark${isMarked ? " on" : ""}`}
-            aria-pressed={isMarked}
-            aria-label={isMarked ? "Legenda selecionada" : "Selecionar legenda"}
-            disabled={isMarked}
+            className="btn ico"
+            aria-label="Usar esta legenda"
+            title="Usar esta legenda"
             onPointerDown={() => onHold()}
             onClick={() => {
               onHold(true);
               onMark();
             }}
           >
-            {isMarked ? <Check aria-hidden size={18} strokeWidth={2.5} /> : <Circle aria-hidden size={18} strokeWidth={1.75} />}
-            {isMarked ? "Selecionada" : "Selecionar"}
+            <Check aria-hidden size={18} strokeWidth={2.5} />
           </button>
-        ) : isMarked ? (
-          <span className="cap-marked">
-            <Check aria-hidden size={18} strokeWidth={2.5} /> Selecionada
-          </span>
         ) : null}
       </div>
       {editing && onSave ? (
@@ -1267,7 +1259,7 @@ function SoloCard({
       ) : (
         <div className="block">
           <div className="cap-bar solo-cap">
-            <span className="cap-label tnum">Legenda {shown.index + 1}</span>
+            <span className="cap-label">Legenda</span>
             <button type="button" className="btn" onClick={() => onCopy(shown.text, "Legenda copiada", "caption-text")}>
               <Copy aria-hidden size={18} strokeWidth={1.75} /> Copiar legenda
             </button>
