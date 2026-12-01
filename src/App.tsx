@@ -99,7 +99,7 @@ export default function App() {
   const [filtro, setFiltro] = useState<Filtro>("tudo");
   const [busca, setBusca] = useState("");
   const [buscaOpen, setBuscaOpen] = useState(false);
-  const [layout, setLayout] = useState<"lista" | "grade">("lista");
+  const [layout, setLayout] = useState<"lista" | "grade">("grade");
   const [vista, setVista] = useState<Vista>("mes");
   const [listaDia, setListaDia] = useState<boolean>(() => readPref("postagem.listaDia") === "1");
   const [cols, setCols] = useState<number>(() => Number(readPref("postagem.colunas")) || 3);
@@ -308,19 +308,26 @@ export default function App() {
       (filtro === "tudo" || (filtro === "programados" ? statusOf(map[p.id]) === "programado" : p.format === filtro)) &&
       norm(productOf(p).name).includes(norm(busca.trim())),
   );
+  const byFormat = { post: new Map<string, Piece[]>(), story: new Map<string, Piece[]>() };
+  for (const piece of pecasItems) {
+    const groups = byFormat[piece.format];
+    const group = groups.get(piece.product);
+    if (group) group.push(piece);
+    else groups.set(piece.product, [piece]);
+  }
   const nProgramados = useMemo(() => pieces.filter((p) => statusOf(map[p.id]) === "programado").length, [map]);
 
   const selected = selectedId ? pieceById(selectedId) : null;
 
   const closeSheet = useCallback(() => setSheetOpen(false), []);
   const closeDetail = useCallback(() => setSelectedId(null), []);
-  /** Logo: volta à página inicial (Programados, Tudo, lista), fecha o editor, sem recarregar. */
+  /** Logo: volta à página inicial (Programados, Tudo, grade), fecha o editor, sem recarregar. */
   const goHome = () => {
     setSheetOpen(false);
     setSelectedId(null);
     setTab("programados");
     setFiltro("tudo");
-    setLayout("lista");
+    setLayout("grade");
     setBusca("");
     setBuscaOpen(false);
     window.scrollTo(0, 0);
@@ -531,32 +538,41 @@ export default function App() {
               </p>
               {pecasItems.length === 0 ? (
                 <div className="empty"><p>Nenhum produto encontrado.</p></div>
-              ) : layout === "grade" ? (
-                <ul className="grid" style={{ ["--cols" as string]: cols }}>
-                  {pecasItems.map((p) => (
-                    <li key={p.id}>
-                      <GridTile piece={p} slot={map[p.id]} now={now} active={selected?.id === p.id && desktop} onOpen={() => open(p.id)} onCopy={copy} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <ul className="cards">
-                  {pecasItems.map((p) => {
-                    return (
-                      <li key={p.id}>
-                        <PostCard
-                          piece={p}
-                          slot={map[p.id]}
-                          now={now}
-                          active={selected?.id === p.id && desktop}
-                          onOpen={() => open(p.id)}
-                          onCopy={copy}
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+              ) : (["post", "story"] as const).map((kind) => {
+                const groups = byFormat[kind];
+                if (groups.size === 0) return null;
+
+                return (
+                  <section key={kind} className="col-main" aria-labelledby={`pecas-${kind}`}>
+                    <h2 id={`pecas-${kind}`} className="day-title">{kind === "post" ? "Posts" : "Stories"}</h2>
+                    {Array.from(groups, ([productId, group]) => {
+                      const product = productOf(group[0]);
+                      const headingId = `pecas-${kind}-${productId}`;
+                      const Card = layout === "grade" ? GridTile : PostCard;
+
+                      return (
+                        <div key={productId} role="group" aria-labelledby={headingId}>
+                          <h3 id={headingId} className="small muted">{product.name}</h3>
+                          <ul className={layout === "grade" ? "grid" : "cards"} style={layout === "grade" ? { ["--cols" as string]: cols } : undefined}>
+                            {group.map((piece) => (
+                              <li key={piece.id}>
+                                <Card
+                                  piece={piece}
+                                  slot={map[piece.id]}
+                                  now={now}
+                                  active={selected?.id === piece.id && desktop}
+                                  onOpen={() => open(piece.id)}
+                                  onCopy={copy}
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                  </section>
+                );
+              })}
             </>
           )}
         </section>
