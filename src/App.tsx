@@ -22,6 +22,19 @@ type Vista = "mes" | "semana" | "dia";
 const FORMAT_LABEL = { post: "Post", story: "Story" } as const;
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const defaultPostCaptions = new Map<string, number>();
+const postCountByProduct = new Map<string, number>();
+for (const piece of pieces) {
+  if (piece.format !== "post") continue;
+  const count = postCountByProduct.get(piece.product) ?? 0;
+  const total = productOf(piece).captions.length;
+  if (total > 0) defaultPostCaptions.set(piece.id, count % total);
+  postCountByProduct.set(piece.product, count + 1);
+}
+
+const preferredCaption = (piece: Piece, slot: Slot | undefined) =>
+  markedOf(slot) ?? defaultPostCaptions.get(piece.id) ?? 0;
+
 /* ---------- cópia com plano B ---------- */
 async function copyText(text: string): Promise<boolean> {
   try {
@@ -651,7 +664,7 @@ function PostCard({
           type="button"
           className="btn btn-sm"
           onClick={async () => {
-            const url = cardUrl(piece, markedOf(slot) ?? 0, total);
+            const url = cardUrl(piece, preferredCaption(piece, slot), total);
             const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
             setFallback(ok ? null : url);
           }}
@@ -703,7 +716,7 @@ function GridTile({
           className="btn btn-sm"
           aria-label="Copiar link do card"
           onClick={async () => {
-            const url = cardUrl(piece, markedOf(slot) ?? 0, productOf(piece).captions.length);
+            const url = cardUrl(piece, preferredCaption(piece, slot), productOf(piece).captions.length);
             const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
             setFallback(ok ? null : url);
           }}
@@ -815,10 +828,9 @@ function Editor({
   onCopy: (text: string, done: string, selectId?: string, failText?: string) => Promise<boolean>;
   onClose?: () => void;
 }) {
-  // Abre sempre na Legenda 1; a marcada é só a que a usuária marcar (pode desmarcar).
   const marked = markedOf(slot);
-  const [view, setView] = useState(0);
-  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view });
+  const [view, setView] = useState<number | null>(null);
+  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view ?? preferredCaption(piece, slot) });
   const { product } = shown;
   const keeper = useScrollKeeper<HTMLDivElement>();
   useLayoutEffect(() => keeper.restore(), [view, marked, keeper]);
@@ -1115,8 +1127,7 @@ function SoloCard({
   const nAll = productOf(piece).captions.length;
   const param = Number(legendaParam);
   const valid = Number.isInteger(param) && param >= 1 && param <= nAll;
-  // Legenda selecionada: a do link (&legenda=) ou, sem ela, a salva da peça. As setas só navegam.
-  const selected = valid ? param - 1 : markedOf(slot) ?? 0;
+  const selected = valid ? param - 1 : preferredCaption(piece, slot);
   const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: selected });
   const { product } = shown;
   const story = piece.format === "story";
