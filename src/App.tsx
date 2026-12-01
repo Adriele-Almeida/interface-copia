@@ -13,6 +13,7 @@ import {
   type GradeMap, type Piece, type Slot, type Status,
 } from "./data";
 import { pullFila, pullProgramacao, pushSlot, pushUltima, subscribeProgramacao } from "./remote";
+import catalog from "./catalog.json";
 
 type Sync = "carregando" | "salvo" | "salvando" | "offline";
 type Tab = "agenda" | "programados";
@@ -34,29 +35,32 @@ for (const piece of pieces) {
   else postsByProduct.set(piece.product, [piece]);
 }
 
+const captionAssignments: Partial<Record<string, number>> = catalog.postCaptionAssignments;
+
 function distributeCaptions(slots: GradeMap) {
-  const assigned = new Map<string, number>();
+  const choices = new Map<string, number[]>();
   for (const group of postsByProduct.values()) {
-    const total = productOf(group[0]).captions.length;
-    if (total === 0) continue;
-    const uses = Array<number>(total).fill(0);
+    const active = group.filter((piece) => !isDeleted(slots[piece.id]));
+    if (active.length === 0) continue;
+    const total = productOf(active[0]).captions.length;
+    const unused = new Set(Array.from({ length: total }, (_, index) => index));
 
-    for (const piece of group) {
-      if (isDeleted(slots[piece.id])) continue;
-      const marked = markedOf(slots[piece.id]);
-      if (marked == null || marked >= total) continue;
-      assigned.set(piece.id, marked);
-      uses[marked] += 1;
+    for (const piece of active) {
+      const index = captionAssignments[piece.id];
+      if (index != null && unused.delete(index)) choices.set(piece.id, [index]);
     }
 
-    for (const piece of group) {
-      if (assigned.has(piece.id) || isDeleted(slots[piece.id])) continue;
-      const index = uses.indexOf(Math.min(...uses));
-      assigned.set(piece.id, index);
-      uses[index] += 1;
+    for (const piece of active) {
+      if (choices.has(piece.id)) continue;
+      const next = unused.values().next();
+      if (next.done) continue;
+      choices.set(piece.id, [next.value]);
+      unused.delete(next.value);
     }
+
+    choices.get(active[active.length - 1].id)?.push(...unused);
   }
-  return assigned;
+  return choices;
 }
 
 /* ---------- cópia com plano B ---------- */
@@ -312,14 +316,9 @@ export default function App() {
     }
   };
 
-  /** Marca (ou desmarca, com null) a legenda escolhida da peça. */
   const markCaption = useCallback(
-    (piece: Piece, caption: number | null) => {
+    (piece: Piece, caption: number) => {
       const custom = withMark(map[piece.id]?.custom, caption);
-      if (caption == null) {
-        update(piece.id, { custom });
-        return;
-      }
       update(piece.id, { custom, caption });
       track(pushUltima(piece.product, caption));
     },
@@ -384,7 +383,12 @@ export default function App() {
     else groups.set(piece.product, [piece]);
   }
   const captionsByPiece = useMemo(() => distributeCaptions(map), [map]);
-  const assignedCaption = (piece: Piece) => captionsByPiece.get(piece.id) ?? markedOf(map[piece.id]) ?? 0;
+  const assignedCaption = (piece: Piece) => {
+    const marked = markedOf(map[piece.id]);
+    if (piece.format === "story") return marked ?? 0;
+    const options = captionsByPiece.get(piece.id);
+    return marked != null && options?.includes(marked) ? marked : options?.[0] ?? 0;
+  };
   const nProgramados = useMemo(() => ordered.filter((p) => statusOf(map[p.id]) === "programado").length, [map, ordered]);
 
   const selected = selectedId && !isDeleted(map[selectedId]) ? pieceById(selectedId) : null;
@@ -442,6 +446,7 @@ export default function App() {
       key={selected.id}
       piece={selected}
       captionIndex={assignedCaption(selected)}
+      captionChoices={captionsByPiece.get(selected.id) ?? []}
       slot={map[selected.id]}
       now={now}
       suggestedAt={suggestedAt}
@@ -869,14 +874,15 @@ function MobileCalendar({
 /* ---------- detalhe / edição ---------- */
 
 function Editor({
-  piece, captionIndex, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose, onDelete, deleting,
+  piece, captionIndex, captionChoices, slot, suggestedAt, onMark, onCustom, onAt, onToggle, onCopy, onClose, onDelete, deleting,
 }: {
   piece: Piece;
   captionIndex: number;
+  captionChoices: number[];
   slot: Slot | undefined;
   now: Date;
   suggestedAt: string;
-  onMark: (c: number | null) => void;
+  onMark: (c: number) => void;
   onCustom: (index: number, text: string, original: string) => void;
   onAt: (at: string) => void;
   onToggle: (at: string) => void;
@@ -885,12 +891,12 @@ function Editor({
   onDelete: () => Promise<void>;
   deleting: boolean;
 }) {
-  const marked = markedOf(slot);
   const [view, setView] = useState<number | null>(null);
-  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: view ?? captionIndex });
+  const shownIndex = view != null && captionChoices.includes(view) ? view : captionIndex;
+  const shown = captionOf(piece, { at: null, programmed: false, ...slot, caption: shownIndex });
   const { product } = shown;
   const keeper = useScrollKeeper<HTMLDivElement>();
-  useLayoutEffect(() => keeper.restore(), [view, marked, keeper]);
+  useLayoutEffect(() => keeper.restore(), [view, captionIndex, keeper]);
   const [fallback, setFallback] = useState<string | null>(null);
   const status = statusOf(slot);
   const programmed = status === "programado";
@@ -957,13 +963,14 @@ function Editor({
       ) : (
         <section className="block" aria-label="Legenda">
           <CaptionBlock
-            index={shown.index}
-            total={shown.total}
+            index={Math.max(0, captionChoices.indexOf(shown.index))}
+            number={shown.index + 1}
+            total={captionChoices.length}
             text={shown.text}
-            selected={marked}
+            selected={captionChoices.indexOf(captionIndex)}
             onHold={keeper.hold}
-            onView={setView}
-            onMark={() => onMark(marked === shown.index ? null : shown.index)}
+            onView={(index) => setView(captionChoices[index])}
+            onMark={captionChoices.length > 1 ? () => onMark(shown.index) : undefined}
             onSave={(t) => onCustom(shown.index, t, shown.original)}
             onCopy={() => onCopy(shown.text, "Legenda copiada", "caption-text")}
           />
@@ -989,7 +996,7 @@ function Editor({
             type="button"
             className="btn"
             onClick={async () => {
-              const url = cardUrl(piece, marked ?? shown.index, shown.total);
+              const url = cardUrl(piece, captionIndex, shown.total);
               const ok = await onCopy(url, "Link do card copiado", undefined, "Não foi possível copiar sozinho. Copie o link no campo abaixo.");
               setFallback(ok ? null : url);
             }}
@@ -1061,9 +1068,10 @@ function useScrollKeeper<T extends HTMLElement>() {
 
 /** Linha: setas, "Legenda N" e marcar; abaixo o texto e os ícones de copiar e editar. */
 function CaptionBlock({
-  index, total, text, selected, onHold, onView, onMark, onSave, onCopy,
+  index, number, total, text, selected, onHold, onView, onMark, onSave, onCopy,
 }: {
   index: number;
+  number: number;
   total: number;
   text: string;
   selected: number | null;
@@ -1089,7 +1097,7 @@ function CaptionBlock({
             <ChevronLeft aria-hidden size={18} strokeWidth={1.75} />
           </button>
         ) : null}
-        <span className="cap-label tnum" aria-live="polite">Legenda {index + 1}</span>
+        <span className="cap-label tnum" aria-live="polite">Legenda {number}</span>
         {total > 1 ? (
           <button type="button" className="btn ico" aria-label="Próxima legenda" onPointerDown={() => onHold()} onClick={() => go((index + 1) % total)}>
             <ChevronRight aria-hidden size={18} strokeWidth={1.75} />
@@ -1100,7 +1108,8 @@ function CaptionBlock({
             type="button"
             className={`btn btn-sm cap-mark${isMarked ? " on" : ""}`}
             aria-pressed={isMarked}
-            aria-label={isMarked ? "Desmarcar legenda" : "Marcar legenda"}
+            aria-label={isMarked ? "Legenda selecionada" : "Selecionar legenda"}
+            disabled={isMarked}
             onPointerDown={() => onHold()}
             onClick={() => {
               onHold(true);
